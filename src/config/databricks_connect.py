@@ -1,6 +1,6 @@
 from databricks.connect import DatabricksSession
 
-# Initialize Databricks session for the specified profile in the .databrickscfg file
+# Initialize Databricks session for the specified profile in the .env file
 def databricks_connect():
-    spark = DatabricksSession.builder.serverless().profile("mib-silver-sbx-sp").getOrCreate()
+    spark = DatabricksSession.builder.getOrCreate()
     return spark
