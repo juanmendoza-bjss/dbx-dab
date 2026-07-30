@@ -1,17 +1,18 @@
 from config.databricks_connect import databricks_connect
 from dotenv import load_dotenv
+from pathlib import Path
 
-import os
-
+from extraction.incremental_extract_service import IncrementalExtractService
+from extraction.extract_query_builder import IncrementalExtractQuery
 
 load_dotenv()  # Load environment variables from .env file
-print(repr(os.getenv("DATABRICKS_CONFIG_PROFILE")))
 spark = databricks_connect()
 
-sql_file_path = "sql/extract.sql"
-with open(sql_file_path, "r", encoding="utf-8") as file:
-    sql_query = file.read()
+extract_query_builder = IncrementalExtractQuery(Path("sql/extract.sql"))
+incremental_extract_service = IncrementalExtractService(spark=spark, extract_query_builder=extract_query_builder)
 
-df = spark.sql(sql_query)
-df.show(5)
+df = incremental_extract_service.run()
+
+print(df.show(5))
+
 

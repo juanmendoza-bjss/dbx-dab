@@ -1,0 +1,63 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from databricks.connect import DatabricksSession
+from pyspark.sql import DataFrame
+
+
+class IncrementalExtractService:
+    """
+    Lane 1 incremental extract service.
+
+    Responsibility:
+    - read the last successful watermark
+    - extract candidates where created_on > watermark
+    - select the latest valid record per VRM
+    - validate and split valid vs rejected rows
+    - return a flat publish-ready dataset
+    """
+
+    def __init__(
+            self,
+            spark: DatabricksSession,
+            # watermark_service,
+            extract_query_builder,
+    ) -> None:
+        self.spark = spark
+        # self.watermark_service = watermark_service 
+        self.extract_query_builder = extract_query_builder
+
+    def run(self) -> datetime:
+        """
+        Execute the full incremental extract flow and return the publish-ready result.
+        """
+
+        watermark = self._read_watermark()
+        candidates = self._extract_candidate_rows(watermark=watermark)
+
+        return candidates
+    
+    def _read_watermark(self) -> datetime:
+        """
+        Read the last successful watermark from the watermark service.
+        """
+        # watermark = self.watermark_service.read_last_successful_watermark()
+        watermark = None
+
+        if watermark is None:
+            # Choose an initial lower bound appropriate for the first run.
+            return datetime(1900, 1, 1, tzinfo=timezone.utc)
+
+        return watermark
+            
+
+    def _extract_candidate_rows(self, watermark: datetime) -> DataFrame:
+        """
+        Pull incremental source rows where created_on is greater than the watermark.
+        """
+
+        query = self.extract_query_builder.build_extract_query(watermark=watermark)
+        candidate_rows_df = self.spark.sql(query)
+
+        return candidate_rows_df

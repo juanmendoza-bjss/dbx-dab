@@ -1,28 +1,15 @@
 # Insurance Data Publisher
 
-Reusable Python whell package for an ADF-orchestrated Databricks publishing pipeline that
-transfotrms latest valid insurance records into API-ready CosmosDB documents.
+A Databricks-native pipeline that publishes the latest valid motor-insurance record for each
+VRM from the Silver layer to Cosmos DB for low-latency API access.
 
-The package intentionally keeps notebooks thin. Business rules, validation, mapping,
-watermark behaviour, audit summaries, and repository interfaces live in the wheel so they can
-be tested before Databricks, CosmosDB, ADF, and Azure DevOps wiring is added.
+The solution will use two complementary processing lanes:
 
-## Current scope
+- **Primary incremental publish:** runs regularly, extracts records beyond the successful
+  watermark, validates and maps them, performs idempotent Cosmos DB upserts, and advances the
+  watermark only after success.
+- **Recovery and reconciliation:** scans a wider historical window, detects missing or stale
+  Cosmos DB documents, repairs differences, and reports unresolved issues.
 
-- Buildable Python package skeleton.
-- Typed domain models for source records and Cosmos documents.
-- VRM normalisation.
-- Validation and rejected-record modelling.
-- Deterministic latest-valid-policy selection per VRM.
-- Source-to-Cosmos document mapping.
-- Publish service orchestration with repository protocols.
-- Unit tests for pure bussiness logic and publish behaviour.
-
-## Later integration points
-
-- `DatabricksSourceRepository` for Spark SQL/View reads using a watermark.
-- `CosmosPolicyRepository` for idempotent upserts.
-- `WatermarkRepository` backed by a Delta/config table or agreed store.
-- `AuditRepository` for run metrics and rejected records.
-
-## Local commamds
+Both lanes will share modular Python business logic, validation, document mapping, Cosmos DB
+writing, logging, and metrics. Databricks Workflows will provide scheduling and orchestration, with thin notebook entry points and automated unit and integration tests.
