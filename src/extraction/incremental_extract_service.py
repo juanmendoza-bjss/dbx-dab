@@ -5,6 +5,9 @@ from datetime import datetime, timezone
 from databricks.connect import DatabricksSession
 from pyspark.sql import DataFrame
 
+from extraction.extract_query_builder import IncrementalExtractQuery
+from watermark.watermark_service import WatermarkService
+
 
 class IncrementalExtractService:
     """
@@ -21,17 +24,18 @@ class IncrementalExtractService:
     def __init__(
             self,
             spark: DatabricksSession,
-            # watermark_service,
-            extract_query_builder,
+            watermark_service: WatermarkService,
+            extract_query_builder: IncrementalExtractQuery,
     ) -> None:
         self.spark = spark
-        # self.watermark_service = watermark_service 
+        self.watermark_service = watermark_service
         self.extract_query_builder = extract_query_builder
 
     def run(self) -> datetime:
         """
         Execute the full incremental extract flow and return the publish-ready result.
         """
+        print("Initilasing Incremental Extraction...")
 
         watermark = self._read_watermark()
         candidates = self._extract_candidate_rows(watermark=watermark)
@@ -42,8 +46,10 @@ class IncrementalExtractService:
         """
         Read the last successful watermark from the watermark service.
         """
-        # watermark = self.watermark_service.read_last_successful_watermark()
-        watermark = None
+        print("Reading watermark value...")
+
+        watermark = self.watermark_service.read_last_watermark_value()
+        # watermark = None
 
         if watermark is None:
             # Choose an initial lower bound appropriate for the first run.
@@ -56,6 +62,7 @@ class IncrementalExtractService:
         """
         Pull incremental source rows where created_on is greater than the watermark.
         """
+        print("Extracting rows from data source...")
 
         query = self.extract_query_builder.build_extract_query(watermark=watermark)
         candidate_rows_df = self.spark.sql(query)

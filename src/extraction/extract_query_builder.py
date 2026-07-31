@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,7 +18,8 @@ class IncrementalExtractQuery:
         Build the SQL for the incremental extract.
         If no watermark exists this becomes a full extract.
         """
-
+        print(f"Building Incremental Extraction SQL query with {watermark} as checkpoint...")
+        
         filter_timestamp = self._build_incremental_filter(watermark)
 
         return self._sql_template.replace(
