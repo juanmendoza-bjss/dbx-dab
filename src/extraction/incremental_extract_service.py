@@ -31,16 +31,16 @@ class IncrementalExtractService:
         self.watermark_service = watermark_service
         self.extract_query_builder = extract_query_builder
 
-    def run(self) -> datetime:
+    def run(self) -> DataFrame:
         """
         Execute the full incremental extract flow and return the publish-ready result.
         """
         print("Initilasing Incremental Extraction...")
 
         watermark = self._read_watermark()
-        candidates = self._extract_candidate_rows(watermark=watermark)
+        candidates_df = self._extract_candidate_rows(watermark=watermark)
 
-        return candidates
+        return candidates_df
     
     def _read_watermark(self) -> datetime:
         """
