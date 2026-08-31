@@ -1,0 +1,10 @@
+[core]
+	repositoryformatversion = 0
+	filemode = true
+	bare = false
+	logallrefupdates = true
+	ignorecase = true
+	precomposeunicode = true
+[remote "dbx_dab"]
+	url = git@github.com:juanmendoza-bjss/dbx-dab.git
+	fetch = +refs/heads/*:refs/remotes/dbx_dab/*

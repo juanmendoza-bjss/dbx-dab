@@ -1,0 +1,8 @@
+azure-cosmos<5,>=4.9
+
+[dev]
+build<2,>=1.2
+databricks-connect<18.1,>=18.0
+pytest<9,>=8
+pytest-cov<7,>=5
+ruff<1,>=0.9
