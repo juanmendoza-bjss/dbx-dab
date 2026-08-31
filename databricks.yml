@@ -1,0 +1,75 @@
+bundle:
+  name: insurance-data-publisher
+
+include:
+  - resources/*.yml
+  - resources/targets/*.yml
+
+artifacts:
+  default:
+    type: whl
+    build: python -m build --wheel
+    path: .
+
+sync:
+  include:
+    - notebooks/**
+    - src/**
+    - pyproject.toml
+
+variables:
+  pipeline_name:
+    default: insurance-data-publisher
+  source_catalog:
+    description: Unity Catalog source catalog.
+  source_schema:
+    description: Unity Catalog source schema.
+  personal_vehicle_table:
+    default: policiespersonalvehicle
+  fleet_vehicle_table:
+    default: policiesfleetvehicle
+  policy_table:
+    default: policiespolicy
+  clu_category_table:
+    default: lookupclucategory
+  class_of_use_table:
+    default: lookup_class_of_use
+  policy_holder_table:
+    default: policy_holder
+  personal_named_driver_table:
+    default: personal_named_driver
+  fleet_named_driver_table:
+    default: fleet_named_driver
+  control_catalog:
+    description: Unity Catalog catalog for operational control tables.
+  control_schema:
+    description: Unity Catalog schema for operational control tables.
+  watermark_table:
+    default: insurance_publish_watermark
+  upload_audit_table:
+    default: insurance_cosmos_upload_audit
+  # watermark_table_location:
+  #   description: Authorized external cloud location for the watermark Delta table.
+  # upload_audit_table_location:
+  #   description: Authorized external cloud location for the audit Delta table.
+  cosmos_endpoint:
+    description: Cosmos DB account endpoint.
+  cosmos_database:
+    description: Cosmos DB database name.
+  cosmos_container:
+    description: Cosmos DB container name.
+  cosmos_secret_scope:
+    description: Databricks secret scope containing the Cosmos key.
+  cosmos_key_secret:
+    default: cosmos-key
+  cosmos_write_partitions:
+    default: 64
+  cosmos_max_concurrency:
+    default: 32
+  cosmos_operation_buffer:
+    default: 128
+  cosmos_retry_total:
+    default: 9
+
+workspace:
+  root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

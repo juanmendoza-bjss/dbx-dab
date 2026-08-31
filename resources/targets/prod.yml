@@ -1,0 +1,14 @@
+targets:
+  prod:
+    mode: production
+    variables:
+      source_catalog: REPLACE_ME_PROD_SOURCE_CATALOG
+      source_schema: nav_mipd
+      control_catalog: REPLACE_ME_PROD_CONTROL_CATALOG
+      control_schema: insurance_operations
+      watermark_table_location: REPLACE_ME_PROD_EXTERNAL_URI/watermark
+      upload_audit_table_location: REPLACE_ME_PROD_EXTERNAL_URI/upload_audit
+      cosmos_endpoint: https://REPLACE_ME_PROD.documents.azure.com:443/
+      cosmos_database: REPLACE_ME_PROD_DATABASE
+      cosmos_container: REPLACE_ME_PROD_CONTAINER
+      cosmos_secret_scope: REPLACE_ME_PROD_SECRET_SCOPE

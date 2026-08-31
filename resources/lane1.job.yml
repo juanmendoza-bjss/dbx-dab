@@ -1,0 +1,72 @@
+resources:
+  jobs:
+    lane1_publish:
+      name: ${bundle.target}-insurance-lane1-publish
+      description: Hourly incremental publication from Databricks Silver to Cosmos DB.
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: 0 0 * * * ?
+        timezone_id: Europe/London
+        pause_status: PAUSED
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ../dist/*.whl
+      tasks:
+        - task_key: ensure_control_tables
+          environment_key: default
+          notebook_task:
+            notebook_path: ../notebooks/setup_control_tables.py
+            base_parameters:
+              pipeline_name: ${var.pipeline_name}
+              control_catalog: ${var.control_catalog}
+              control_schema: ${var.control_schema}
+              watermark_table: ${var.watermark_table}
+              upload_audit_table: ${var.upload_audit_table}
+              # watermark_table_location: ${var.watermark_table_location}
+              # upload_audit_table_location: ${var.upload_audit_table_location}
+          timeout_seconds: 900
+          max_retries: 1
+
+        - task_key: publish_incremental
+          depends_on:
+            - task_key: ensure_control_tables
+          environment_key: default
+          notebook_task:
+            notebook_path: ../notebooks/lane1_entrypoint.py
+            base_parameters:
+              pipeline_name: ${var.pipeline_name}
+              source_catalog: ${var.source_catalog}
+              source_schema: ${var.source_schema}
+              personal_vehicle_table: ${var.personal_vehicle_table}
+              fleet_vehicle_table: ${var.fleet_vehicle_table}
+              policy_table: ${var.policy_table}
+              clu_category_table: ${var.clu_category_table}
+              class_of_use_table: ${var.class_of_use_table}
+              policy_holder_table: ${var.policy_holder_table}
+              personal_named_driver_table: ${var.personal_named_driver_table}
+              fleet_named_driver_table: ${var.fleet_named_driver_table}
+              control_catalog: ${var.control_catalog}
+              control_schema: ${var.control_schema}
+              watermark_table: ${var.watermark_table}
+              upload_audit_table: ${var.upload_audit_table}
+              # watermark_table_location: ${var.watermark_table_location}
+              # upload_audit_table_location: ${var.upload_audit_table_location}
+              cosmos_endpoint: ${var.cosmos_endpoint}
+              cosmos_database: ${var.cosmos_database}
+              cosmos_container: ${var.cosmos_container}
+              cosmos_secret_scope: ${var.cosmos_secret_scope}
+              cosmos_key_secret: ${var.cosmos_key_secret}
+              cosmos_write_partitions: ${var.cosmos_write_partitions}
+              cosmos_max_concurrency: ${var.cosmos_max_concurrency}
+              cosmos_operation_buffer: ${var.cosmos_operation_buffer}
+              cosmos_retry_total: ${var.cosmos_retry_total}
+          timeout_seconds: 14400
+          max_retries: 1
+          min_retry_interval_millis: 60000
+      tags:
+        application: insurance-data-publisher
+        lane: lane1
+        environment: ${bundle.target}

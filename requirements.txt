@@ -1,2 +1,2 @@
-python-dotenv==1.2.2
-databricks-connect==17.3.*
+# Local development dependencies. Runtime dependencies are declared in pyproject.toml.
+-e .[dev]

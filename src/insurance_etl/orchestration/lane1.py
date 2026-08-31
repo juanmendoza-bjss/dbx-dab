@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import TYPE_CHECKING
+from uuid import uuid4
+
+from insurance_etl.audit.store import UnityCatalogUploadAuditStore
+from insurance_etl.config.settings import RuntimeSettings
+from insurance_etl.cosmos.writer import CosmosWriter
+from insurance_etl.extraction.incremental import IncrementalExtractor
+from insurance_etl.mapping.cosmos_document import build_cosmos_documents
+from insurance_etl.shared.models import CosmosWriteError, UploadMetrics
+from insurance_etl.watermark.store import UnityCatalogWatermarkStore
+
+if TYPE_CHECKING:
+    from pyspark.sql import SparkSession
+
+LOGGER = logging.getLogger(__name__)
+
+
+def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
+    """Execute Lane 1 and commit its watermark only after all Cosmos writes succeed."""
+    run_id = str(uuid4())
+    dataset_version = datetime.now(timezone.utc)
+    watermark_store = UnityCatalogWatermarkStore(
+        spark,
+        settings.control.watermark_fqn,
+        settings.pipeline_name,
+    )
+    audit_store = UnityCatalogUploadAuditStore(spark, settings.control.upload_audit_fqn)
+    current_watermark = watermark_store.read()
+
+    LOGGER.info(
+        "Starting Lane 1 run_id=%s watermark=%s",
+        run_id,
+        current_watermark,
+    )
+    candidates = IncrementalExtractor(spark, settings.source).extract(current_watermark)
+    documents = build_cosmos_documents(candidates, dataset_version=dataset_version)
+
+    try:
+        metrics = CosmosWriter(settings.cosmos).write(documents)
+        if metrics.attempted and metrics.max_created_on is not None:
+            watermark_store.commit(
+                previous_value=current_watermark,
+                new_value=metrics.max_created_on,
+                run_id=run_id,
+            )
+        status = "SUCCEEDED" if metrics.attempted else "NO_DATA"
+        audit_store.record(
+            run_id=run_id,
+            pipeline_name=settings.pipeline_name,
+            lane="lane1",
+            status=status,
+            source_watermark=current_watermark,
+            metrics=metrics,
+        )
+        LOGGER.info("Lane 1 completed run_id=%s metrics=%s", run_id, metrics)
+        return metrics
+    except CosmosWriteError as exc:
+        audit_store.record(
+            run_id=run_id,
+            pipeline_name=settings.pipeline_name,
+            lane="lane1",
+            status="FAILED",
+            source_watermark=current_watermark,
+            metrics=exc.metrics,
+        )
+        raise
+    except Exception as exc:
+        audit_store.record(
+            run_id=run_id,
+            pipeline_name=settings.pipeline_name,
+            lane="lane1",
+            status="FAILED",
+            source_watermark=current_watermark,
+            metrics=UploadMetrics(error_message=f"{type(exc).__name__}: {exc}"),
+        )
+        raise

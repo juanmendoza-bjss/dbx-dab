@@ -1,5 +1,12 @@
 .venv/
 .env
+.databricks/
+.pytest_cache/
+.coverage
+htmlcov/
+build/
+dist/
+*.egg-info/
 __pycache__/
-.git
+*.py[cod]
 .DS_Store

@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+import asyncio
+import json
+import time
+from collections.abc import Iterable
+from typing import TYPE_CHECKING, Any
+
+from insurance_etl.config.settings import CosmosSettings
+from insurance_etl.shared.models import CosmosWriteError, UploadMetrics
+
+if TYPE_CHECKING:
+    from pyspark.sql import DataFrame
+
+
+def _chunks(items: list[dict[str, Any]], size: int) -> Iterable[list[dict[str, Any]]]:
+    for index in range(0, len(items), size):
+        yield items[index : index + size]
+
+
+async def _upload_partition(
+    batches: Iterable[Any],
+    settings: CosmosSettings,
+) -> list[dict[str, Any]]:
+    import pandas as pd
+    from azure.cosmos.aio import CosmosClient
+    from azure.cosmos.exceptions import CosmosHttpResponseError
+
+    batch_metrics: list[dict[str, Any]] = []
+    semaphore = asyncio.Semaphore(settings.max_concurrency)
+
+    async with CosmosClient(
+        settings.endpoint,
+        credential=settings.credential,
+        retry_total=settings.retry_total,
+    ) as client:
+        container = client.get_database_client(settings.database).get_container_client(
+            settings.container
+        )
+
+        async def upsert(document: dict[str, Any]) -> tuple[bool, float, str | None]:
+            charge = 0.0
+
+            def response_hook(headers: dict[str, str], _result: object) -> None:
+                nonlocal charge
+                charge = float(headers.get("x-ms-request-charge", 0.0))
+
+            try:
+                async with semaphore:
+                    await container.upsert_item(document, response_hook=response_hook)
+                return True, charge, None
+            except CosmosHttpResponseError as exc:
+                return False, charge, f"{type(exc).__name__}: {exc}"
+
+        buffer_size = max(settings.operation_buffer, settings.max_concurrency)
+        for batch in batches:
+            started = time.perf_counter()
+            documents = [json.loads(value) for value in batch["document_json"].tolist()]
+            succeeded = 0
+            failed = 0
+            request_charge = 0.0
+            errors: list[str] = []
+            for buffered_documents in _chunks(documents, buffer_size):
+                results = await asyncio.gather(
+                    *(upsert(document) for document in buffered_documents)
+                )
+                for success, charge, error in results:
+                    request_charge += charge
+                    if success:
+                        succeeded += 1
+                    else:
+                        failed += 1
+                        if error and len(errors) < 5:
+                            errors.append(error)
+            max_created_on = batch["created_on"].max()
+            batch_metrics.append(
+                {
+                    "attempted": len(documents),
+                    "succeeded": succeeded,
+                    "failed": failed,
+                    "request_charge": request_charge,
+                    "duration_ms": int((time.perf_counter() - started) * 1000),
+                    "max_created_on": (
+                        None if pd.isna(max_created_on) else max_created_on.to_pydatetime()
+                    ),
+                    "error_message": " | ".join(errors) or None,
+                }
+            )
+
+    return batch_metrics
+
+
+def _partition_uploader(settings: CosmosSettings):
+    def upload(iterator):
+        import pandas as pd
+
+        for metrics in asyncio.run(_upload_partition(iterator, settings)):
+            yield pd.DataFrame([metrics])
+
+    return upload
+
+
+class CosmosWriter:
+    """Distributed, bounded-concurrency Cosmos writer compatible with serverless Spark."""
+
+    METRIC_SCHEMA = """
+        attempted long,
+        succeeded long,
+        failed long,
+        request_charge double,
+        duration_ms long,
+        max_created_on timestamp,
+        error_message string
+    """
+
+    def __init__(self, settings: CosmosSettings) -> None:
+        self._settings = settings
+
+    def write(self, documents: DataFrame) -> UploadMetrics:
+        from pyspark.sql import functions as F
+
+        upload_started = time.perf_counter()
+        rows = (
+            documents.repartition(self._settings.write_partitions)
+            .mapInPandas(_partition_uploader(self._settings), schema=self.METRIC_SCHEMA)
+            .agg(
+                F.coalesce(F.sum("attempted"), F.lit(0)).alias("attempted"),
+                F.coalesce(F.sum("succeeded"), F.lit(0)).alias("succeeded"),
+                F.coalesce(F.sum("failed"), F.lit(0)).alias("failed"),
+                F.coalesce(F.sum("request_charge"), F.lit(0.0)).alias("request_charge"),
+                F.coalesce(F.max("duration_ms"), F.lit(0)).alias("duration_ms"),
+                F.max("max_created_on").alias("max_created_on"),
+                F.concat_ws(" | ", F.collect_list("error_message")).alias("error_message"),
+            )
+            .collect()
+        )
+        row = rows[0]
+        metrics = UploadMetrics(
+            attempted=row["attempted"],
+            succeeded=row["succeeded"],
+            failed=row["failed"],
+            request_charge=row["request_charge"],
+            duration_ms=int((time.perf_counter() - upload_started) * 1000),
+            max_created_on=row["max_created_on"],
+            error_message=row["error_message"] or None,
+        )
+        if metrics.failed:
+            raise CosmosWriteError(
+                f"Cosmos upload failed for {metrics.failed} of {metrics.attempted} documents",
+                metrics,
+            )
+        return metrics

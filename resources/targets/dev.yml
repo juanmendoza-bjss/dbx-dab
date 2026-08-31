@@ -1,0 +1,21 @@
+targets:
+  dev:
+    default: true
+    mode: development
+    variables:
+      source_catalog: dbr_mib_navigate
+      source_schema: nav_mipd
+      control_catalog: lakeflow_job
+      control_schema: mib_insurance_operations
+      # watermark_table_location: REPLACE_ME_DEV_EXTERNAL_URI/watermark
+      # upload_audit_table_location: REPLACE_ME_DEV_EXTERNAL_URI/upload_audit
+      cosmos_endpoint: https://cosmos-navigate.documents.azure.com:443/
+      cosmos_database: navigate
+      cosmos_container: Juan_test
+      cosmos_secret_scope: mib-insurance-silver-sbx
+
+      # Conservative smoke-test settings
+      cosmos_write_partitions: 4
+      cosmos_max_concurrency: 4
+      cosmos_operation_buffer: 16
+      cosmos_retry_total: 9

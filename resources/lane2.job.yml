@@ -1,0 +1,26 @@
+resources:
+  jobs:
+    lane2_reconciliation:
+      name: ${bundle.target}-insurance-lane2-reconciliation
+      description: Paused scaffold for future recovery and reconciliation processing.
+      max_concurrent_runs: 1
+      schedule:
+        quartz_cron_expression: 0 0 2 * * ?
+        timezone_id: Europe/London
+        pause_status: PAUSED
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "5"
+            dependencies:
+              - ../dist/*.whl
+      tasks:
+        - task_key: lane2_status
+          environment_key: default
+          notebook_task:
+            notebook_path: ../notebooks/lane2_entrypoint.py
+          timeout_seconds: 600
+      tags:
+        application: insurance-data-publisher
+        lane: lane2
+        environment: ${bundle.target}
