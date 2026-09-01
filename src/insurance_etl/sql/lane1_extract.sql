@@ -14,7 +14,8 @@ WITH vehicles AS (
         veh.eff_date,
         veh.exp_date,
         veh.class_of_use,
-        veh.created_on
+        veh.created_on,
+        veh.updated_on
     FROM IDENTIFIER(:source_catalog || '.' || :source_schema || '.' || :personal_vehicle_table) veh
 
     UNION
@@ -34,7 +35,8 @@ WITH vehicles AS (
         veh.on_date AS eff_date,
         veh.off_date AS exp_date,
         coalesce(veh.class_of_use, pol.class_of_use) AS class_of_use,
-        veh.created_on
+        veh.created_on,
+        veh.updated_on
     FROM IDENTIFIER(:source_catalog || '.' || :source_schema || '.' || :fleet_vehicle_table) veh
     JOIN IDENTIFIER(:source_catalog || '.' || :source_schema || '.' || :policy_table) pol
       ON pol.policy_nbr = veh.policy_nbr
@@ -67,7 +69,8 @@ extract_data AS (
         CASE WHEN veh.source = 'P' THEN pnd.nm_dr_4_name ELSE fnd.nm_dr_4_name END AS named_driver_4,
         CASE WHEN veh.source = 'P' THEN pnd.nm_dr_5_name ELSE fnd.nm_dr_5_name END AS named_driver_5,
         CASE WHEN veh.source = 'P' THEN pnd.nm_dr_6_name ELSE fnd.nm_dr_6_name END AS named_driver_6,
-        veh.created_on
+        veh.created_on,
+        veh.updated_on
     FROM vehicles veh
     LEFT JOIN IDENTIFIER(:source_catalog || '.' || :source_schema || '.' || :clu_category_table) lcc
       ON lcc.clu_category = lpad(cast(veh.class_of_use AS string), 3, '0')
