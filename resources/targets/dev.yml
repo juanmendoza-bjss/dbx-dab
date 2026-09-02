@@ -5,6 +5,7 @@ targets:
     variables:
       source_catalog: dbr_mib_navigate
       source_schema: nav_mipd
+      combined_source_schema: nav_combined
       control_catalog: lakeflow_job
       control_schema: mib_insurance_operations
       # watermark_table_location: REPLACE_ME_DEV_EXTERNAL_URI/watermark

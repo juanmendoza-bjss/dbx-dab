@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+# from datetime import datetime, timezone
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -53,13 +54,13 @@ def build_cosmos_documents(
                 F.col("nm_dr_5_name").alias("named_driver_5"),
                 F.col("nm_dr_6_name").alias("named_driver_6"),
             ).alias("named_drivers"),
-            F.date_format("v_created_on", COSMOS_TIMESTAMP_FORMAT).alias("create_date"),
-            F.date_format("v_updated_on", COSMOS_TIMESTAMP_FORMAT).alias("update_date"),
+            F.date_format("created_on", COSMOS_TIMESTAMP_FORMAT).alias("create_date"),
+            F.date_format("updated_on", COSMOS_TIMESTAMP_FORMAT).alias("update_date"),
             F.date_format(F.current_timestamp(), COSMOS_TIMESTAMP_FORMAT).alias("upload_date"),
         ).alias("payload"),
     )
 
     return candidate_rows.select(
         F.to_json(document, options={"ignoreNullFields": "false"}).alias("document_json"),
-        F.col("v_created_on").alias("created_on"),
+        F.col("created_on"),
     )

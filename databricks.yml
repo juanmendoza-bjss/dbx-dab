@@ -23,7 +23,9 @@ variables:
   source_catalog:
     description: Unity Catalog source catalog.
   source_schema:
-    description: Unity Catalog source schema.
+    description: Unity Catalog nav_mipd source schema.
+  combined_source_schema:
+    description: Unity Catalog nav_combined source schema
   personal_vehicle_table:
     default: policiespersonalvehicle
   fleet_vehicle_table:
@@ -33,13 +35,19 @@ variables:
   clu_category_table:
     default: lookupclucategory
   class_of_use_table:
-    default: lookup_class_of_use
+    default: lookupclassofuse
   policy_holder_table:
-    default: policy_holder
+    default: policiespolicyholder
   personal_named_driver_table:
-    default: personal_named_driver
+    default: policiespersonalnamedriver
   fleet_named_driver_table:
-    default: fleet_named_driver
+    default: policiesfleetnamedriver
+  customer_organisation_table:
+    default: customerorganisation
+  customer_org_relation_table:
+    default: customerorgrelation
+  nav_insurer_family_table:
+    default: lookupnavinsfamily
   control_catalog:
     description: Unity Catalog catalog for operational control tables.
   control_schema:
@@ -61,7 +69,7 @@ variables:
   cosmos_secret_scope:
     description: Databricks secret scope containing the Cosmos key.
   cosmos_key_secret:
-    default: cosmos-key
+    default: tpi-dev-cosdb-key
   cosmos_write_partitions:
     default: 64
   cosmos_max_concurrency:

@@ -1,10 +1,11 @@
-from datetime import datetime
+# from datetime import datetime
+
 from inspect import getsource
-from zoneinfo import ZoneInfo
 
-import pytest
-
+# from zoneinfo import ZoneInfo
+# import pytest
 from insurance_etl.mapping.cosmos_document import build_cosmos_documents
+
 # from insurance_etl.mapping.cosmos_document import (
 #     COSMOS_TIMESTAMP_FORMAT,
 #     COSMOS_TIMEZONE,
@@ -25,7 +26,7 @@ from insurance_etl.mapping.cosmos_document import build_cosmos_documents
 
 # def test_dataset_version_rejects_a_timestamp_without_timezone() -> None:
 #     with pytest.raises(ValueError, match="must include timezone"):
-#         format_dataset_version(datetime(2026, 9, 1, 19, 31, 51))  # noqa: DTZ001
+#         format_dataset_version(datetime(2026, 9, 1, 19, 31, 51))
 
 
 # def test_cosmos_processing_timezone_is_utc() -> None:
@@ -47,3 +48,9 @@ def test_payload_contains_all_named_driver_fields() -> None:
     for index in range(1, 7):
         assert f'"named_driver_{index}"' in source
     assert '.alias("named_drivers")' in source
+
+
+def test_builder_retains_source_watermark_for_upload_metrics() -> None:
+    source = getsource(build_cosmos_documents)
+
+    assert 'F.col("created_on")' in source

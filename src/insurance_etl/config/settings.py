@@ -23,6 +23,7 @@ def _positive_int(values: Mapping[str, str], name: str, default: int) -> int:
 class SourceTables:
     catalog: str
     schema: str
+    combined_schema: str
     personal_vehicle: str
     fleet_vehicle: str
     policy: str
@@ -31,11 +32,15 @@ class SourceTables:
     policy_holder: str
     personal_named_driver: str
     fleet_named_driver: str
+    customer_organisation: str
+    customer_org_relation: str
+    nav_insurer_family: str
 
     def sql_parameters(self) -> dict[str, str]:
         return {
             "source_catalog": self.catalog,
             "source_schema": self.schema,
+            "combined_source_schema": self.combined_schema,
             "personal_vehicle_table": self.personal_vehicle,
             "fleet_vehicle_table": self.fleet_vehicle,
             "policy_table": self.policy,
@@ -44,6 +49,9 @@ class SourceTables:
             "policy_holder_table": self.policy_holder,
             "personal_named_driver_table": self.personal_named_driver,
             "fleet_named_driver_table": self.fleet_named_driver,
+            "customer_organisation_table": self.customer_organisation,
+            "customer_org_relation_table": self.customer_org_relation,
+            "nav_insurer_family_table": self.nav_insurer_family,
         }
 
 
@@ -96,6 +104,7 @@ class RuntimeSettings:
             source=SourceTables(
                 catalog=_required(values, "source_catalog"),
                 schema=_required(values, "source_schema"),
+                combined_schema=_required(values, "combined_source_schema"),
                 personal_vehicle=_required(values, "personal_vehicle_table"),
                 fleet_vehicle=_required(values, "fleet_vehicle_table"),
                 policy=_required(values, "policy_table"),
@@ -104,6 +113,9 @@ class RuntimeSettings:
                 policy_holder=_required(values, "policy_holder_table"),
                 personal_named_driver=_required(values, "personal_named_driver_table"),
                 fleet_named_driver=_required(values, "fleet_named_driver_table"),
+                customer_organisation=_required(values, "customer_organisation_table"),
+                customer_org_relation=_required(values, "customer_org_relation_table"),
+                nav_insurer_family=_required(values, "nav_insurer_family_table"),
             ),
             control=ControlTables(
                 catalog=_required(values, "control_catalog"),
