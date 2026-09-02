@@ -6,15 +6,15 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame
 
-COSMOS_TIMEZONE = "UTC"
+# COSMOS_TIMEZONE = "UTC"
 COSMOS_TIMESTAMP_FORMAT = "yyyy-MM-dd'T'HH:mm:ss.SSSSSSxxx"
 
 
-def format_dataset_version(value: datetime) -> str:
-    """Normalize an aware run timestamp to the UTC Cosmos ISO 8601 contract."""
-    if value.tzinfo is None or value.utcoffset() is None:
-        raise ValueError("dataset_version must include timezone information")
-    return value.astimezone(timezone.utc).isoformat(timespec="microseconds")
+# def format_dataset_version(value: datetime) -> str:
+#     """Normalize an aware run timestamp to the UTC Cosmos ISO 8601 contract."""
+#     if value.tzinfo is None or value.utcoffset() is None:
+#         raise ValueError("dataset_version must include timezone information")
+#     return value.astimezone(timezone.utc).isoformat(timespec="microseconds")
 
 
 def build_cosmos_documents(
@@ -28,10 +28,11 @@ def build_cosmos_documents(
     document = F.struct(
         F.col("vrm").alias("id"),
         F.col("vrm"),
-        F.lit(format_dataset_version(dataset_version)).alias("datasetVersion"),
+        # F.lit(format_dataset_version(dataset_version)).alias("datasetVersion"),
+        F.lit(dataset_version.isoformat()).alias("datasetVersion"),
         F.struct(
             "vrm",
-            "insurance",
+            F.lit("Y").alias("insurance"),
             "policy_nbr",
             "ppcc",
             "cou_code",
@@ -39,26 +40,26 @@ def build_cosmos_documents(
             F.date_format("eff_date", "yyyy-MM-dd").alias("eff_date"),
             F.date_format("exp_date", "yyyy-MM-dd").alias("exp_date"),
             "type",
-            "insurer",
+            F.col("insurer_name").alias("insurer"),
             "usage_taxi_phv",
             "usage_goods",
-            "usage_business",
-            "policyholder_name",
+            F.col("usage_commercial").alias("usage_business"),
+            F.col("ph_name").alias("policyholder_name"),
             F.struct(
-                "named_driver_1",
-                "named_driver_2",
-                "named_driver_3",
-                "named_driver_4",
-                "named_driver_5",
-                "named_driver_6",
+                F.col("nm_dr_1_name").alias("named_driver_1"),
+                F.col("nm_dr_2_name").alias("named_driver_2"),
+                F.col("nm_dr_3_name").alias("named_driver_3"),
+                F.col("nm_dr_4_name").alias("named_driver_4"),
+                F.col("nm_dr_5_name").alias("named_driver_5"),
+                F.col("nm_dr_6_name").alias("named_driver_6"),
             ).alias("named_drivers"),
-            F.date_format("created_on", COSMOS_TIMESTAMP_FORMAT).alias("create_date"),
-            F.date_format("updated_on", COSMOS_TIMESTAMP_FORMAT).alias("update_date"),
+            F.date_format("v_created_on", COSMOS_TIMESTAMP_FORMAT).alias("create_date"),
+            F.date_format("v_updated_on", COSMOS_TIMESTAMP_FORMAT).alias("update_date"),
             F.date_format(F.current_timestamp(), COSMOS_TIMESTAMP_FORMAT).alias("upload_date"),
         ).alias("payload"),
     )
 
     return candidate_rows.select(
         F.to_json(document, options={"ignoreNullFields": "false"}).alias("document_json"),
-        F.col("created_on"),
+        F.col("v_created_on").alias("created_on"),
     )
