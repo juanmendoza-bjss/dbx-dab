@@ -80,7 +80,7 @@ class UnityCatalogUploadAuditStore:
                 "lane": lane,
                 "status": status,
                 "source_watermark": source_watermark,
-                "target_watermark": metrics.max_created_on,
+                "target_watermark": metrics.max_source_watermark,
                 "attempted_rows": metrics.attempted,
                 "succeeded_rows": metrics.succeeded,
                 "failed_rows": metrics.failed,

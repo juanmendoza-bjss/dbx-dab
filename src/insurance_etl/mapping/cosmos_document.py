@@ -60,7 +60,12 @@ def build_cosmos_documents(
         ).alias("payload"),
     )
 
+    source_watermark = F.greatest(
+        F.col("created_on"),
+        F.coalesce(F.col("updated_on"), F.col("created_on")),
+    )
+
     return candidate_rows.select(
         F.to_json(document, options={"ignoreNullFields": "false"}).alias("document_json"),
-        F.col("created_on"),
+        source_watermark.alias("source_watermark"),
     )

@@ -47,10 +47,10 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
 
     try:
         metrics = CosmosWriter(settings.cosmos).write(documents)
-        if metrics.attempted and metrics.max_created_on is not None:
+        if metrics.attempted and metrics.max_source_watermark is not None:
             watermark_store.commit(
                 previous_value=current_watermark,
-                new_value=metrics.max_created_on,
+                new_value=metrics.max_source_watermark,
                 run_id=run_id,
             )
         status = "SUCCEEDED" if metrics.attempted else "NO_DATA"

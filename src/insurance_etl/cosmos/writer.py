@@ -72,7 +72,7 @@ async def _upload_partition(
                         failed += 1
                         if error and len(errors) < 5:
                             errors.append(error)
-            max_created_on = batch["created_on"].max()
+            max_source_watermark = batch["source_watermark"].max()
             batch_metrics.append(
                 {
                     "attempted": len(documents),
@@ -80,8 +80,8 @@ async def _upload_partition(
                     "failed": failed,
                     "request_charge": request_charge,
                     "duration_ms": int((time.perf_counter() - started) * 1000),
-                    "max_created_on": (
-                        None if pd.isna(max_created_on) else max_created_on.to_pydatetime()
+                    "max_source_watermark": (
+                        None if pd.isna(max_source_watermark) else max_source_watermark.to_pydatetime()
                     ),
                     "error_message": " | ".join(errors) or None,
                 }
@@ -109,7 +109,7 @@ class CosmosWriter:
         failed long,
         request_charge double,
         duration_ms long,
-        max_created_on timestamp,
+        max_source_watermark timestamp,
         error_message string
     """
 
@@ -129,7 +129,7 @@ class CosmosWriter:
                 F.coalesce(F.sum("failed"), F.lit(0)).alias("failed"),
                 F.coalesce(F.sum("request_charge"), F.lit(0.0)).alias("request_charge"),
                 F.coalesce(F.max("duration_ms"), F.lit(0)).alias("duration_ms"),
-                F.max("max_created_on").alias("max_created_on"),
+                F.max("max_source_watermark").alias("max_source_watermark"),
                 F.concat_ws(" | ", F.collect_list("error_message")).alias("error_message"),
             )
             .collect()
@@ -141,7 +141,7 @@ class CosmosWriter:
             failed=row["failed"],
             request_charge=row["request_charge"],
             duration_ms=int((time.perf_counter() - upload_started) * 1000),
-            max_created_on=row["max_created_on"],
+            max_source_watermark=row["max_source_watermark"],
             error_message=row["error_message"] or None,
         )
         if metrics.failed:

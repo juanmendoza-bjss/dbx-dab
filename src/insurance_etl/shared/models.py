@@ -11,7 +11,7 @@ class UploadMetrics:
     failed: int = 0
     request_charge: float = 0.0
     duration_ms: int = 0
-    max_created_on: datetime | None = None
+    max_source_watermark: datetime | None = None
     error_message: str | None = None
 
 
