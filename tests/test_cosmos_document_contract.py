@@ -45,8 +45,9 @@ def test_payload_contains_api_contract_timestamp_mappings() -> None:
 def test_payload_contains_all_named_driver_fields() -> None:
     source = getsource(build_cosmos_documents)
 
-    for index in range(1, 7):
-        assert f'"named_driver_{index}"' in source
+    # The builder creates named_driver_1 through named_driver_6 dynamically.
+    assert "range(1, 7)" in source or "range(1,7)" in source
+    assert 'f"named_driver_{index}"' in source or "f'named_driver_{index}'" in source
     assert '.alias("named_drivers")' in source
 
 

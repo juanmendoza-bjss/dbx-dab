@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import logging
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING
@@ -25,6 +26,8 @@ LOGGER = logging.getLogger(__name__)
 def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
     """Execute Lane 1 and commit its watermark only after all Cosmos writes succeed."""
     run_id = str(uuid4())
+    stage = "initialise"
+    current_watermark = None
     # spark.conf.set("spark.sql.session.timeZone", COSMOS_TIMEZONE)
     # dataset_version = datetime.now(ZoneInfo(COSMOS_TIMEZONE))
     spark.conf.set("spark.sql.session.timeZone", "UTC")
@@ -35,19 +38,25 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
         settings.pipeline_name,
     )
     audit_store = UnityCatalogUploadAuditStore(spark, settings.control.upload_audit_fqn)
-    current_watermark = watermark_store.read()
-
-    LOGGER.info(
-        "Starting Lane 1 run_id=%s watermark=%s",
-        run_id,
-        current_watermark,
-    )
-    candidates = IncrementalExtractor(spark, settings.source).extract(current_watermark)
-    documents = build_cosmos_documents(candidates, dataset_version=dataset_version)
-
     try:
+        stage = "read_watermark"
+        current_watermark = watermark_store.read()
+        LOGGER.info(
+            "Starting Lane 1 run_id=%s watermark=%s",
+            run_id,
+            current_watermark,
+        )
+
+        stage = "extract"
+        candidates = IncrementalExtractor(spark, settings.source).extract(current_watermark)
+
+        stage = "map_documents"
+        documents = build_cosmos_documents(candidates, dataset_version=dataset_version)
+
+        stage = "write_cosmos"
         metrics = CosmosWriter(settings.cosmos).write(documents)
         if metrics.attempted and metrics.max_source_watermark is not None:
+            stage = "commit_watermark"
             watermark_store.commit(
                 previous_value=current_watermark,
                 new_value=metrics.max_source_watermark,
@@ -65,22 +74,30 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
         LOGGER.info("Lane 1 completed run_id=%s metrics=%s", run_id, metrics)
         return metrics
     except CosmosWriteError as exc:
+        LOGGER.exception("Lane 1 failed run_id=%s stage=%s", run_id, stage)
         audit_store.record(
             run_id=run_id,
             pipeline_name=settings.pipeline_name,
             lane="lane1",
             status="FAILED",
             source_watermark=current_watermark,
-            metrics=exc.metrics,
+            metrics=replace(
+                exc.metrics,
+                error_message=(
+                    f"stage={stage}; {exc.metrics.error_message or str(exc)}"
+                ),
+            ),
         )
         raise
     except Exception as exc:
+        error_message = f"stage={stage}; {type(exc).__name__}: {exc}"
+        LOGGER.exception("Lane 1 failed run_id=%s stage=%s", run_id, stage)
         audit_store.record(
             run_id=run_id,
             pipeline_name=settings.pipeline_name,
             lane="lane1",
             status="FAILED",
             source_watermark=current_watermark,
-            metrics=UploadMetrics(error_message=f"{type(exc).__name__}: {exc}"),
+            metrics=UploadMetrics(error_message=error_message),
         )
         raise
