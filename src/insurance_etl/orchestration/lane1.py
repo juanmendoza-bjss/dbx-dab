@@ -23,6 +23,28 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger(__name__)
 
 
+def _record_failure_audit(
+    audit_store: UnityCatalogUploadAuditStore,
+    *,
+    run_id: str,
+    pipeline_name: str,
+    source_watermark: datetime | None,
+    metrics: UploadMetrics,
+) -> None:
+    """Best-effort failure reporting that never replaces the original exception."""
+    try:
+        audit_store.record(
+            run_id=run_id,
+            pipeline_name=pipeline_name,
+            lane="lane1",
+            status="FAILED",
+            source_watermark=source_watermark,
+            metrics=metrics,
+        )
+    except Exception:
+        LOGGER.exception("Failed to write failure audit run_id=%s", run_id)
+
+
 def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
     """Execute Lane 1 and commit its watermark only after all Cosmos writes succeed."""
     run_id = str(uuid4())
@@ -75,28 +97,24 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
         return metrics
     except CosmosWriteError as exc:
         LOGGER.exception("Lane 1 failed run_id=%s stage=%s", run_id, stage)
-        audit_store.record(
+        _record_failure_audit(
+            audit_store,
             run_id=run_id,
             pipeline_name=settings.pipeline_name,
-            lane="lane1",
-            status="FAILED",
             source_watermark=current_watermark,
             metrics=replace(
                 exc.metrics,
-                error_message=(
-                    f"stage={stage}; {exc.metrics.error_message or str(exc)}"
-                ),
+                error_message=f"stage={stage}; {exc.metrics.error_message or str(exc)}",
             ),
         )
         raise
     except Exception as exc:
         error_message = f"stage={stage}; {type(exc).__name__}: {exc}"
         LOGGER.exception("Lane 1 failed run_id=%s stage=%s", run_id, stage)
-        audit_store.record(
+        _record_failure_audit(
+            audit_store,
             run_id=run_id,
             pipeline_name=settings.pipeline_name,
-            lane="lane1",
-            status="FAILED",
             source_watermark=current_watermark,
             metrics=UploadMetrics(error_message=error_message),
         )
