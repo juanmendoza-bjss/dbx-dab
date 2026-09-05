@@ -18,13 +18,44 @@ def _chunks(items: list[dict[str, Any]], size: int) -> Iterable[list[dict[str, A
         yield items[index : index + size]
 
 
+def _decode_documents(values: Iterable[str]) -> list[dict[str, Any]]:
+    documents: list[dict[str, Any]] = []
+    for value in values:
+        try:
+            documents.append(json.loads(value))
+        except Exception as exc:
+            raise ValueError(
+                f"Unable to decode Cosmos document JSON: {type(exc).__name__}: {exc}"
+            ) from exc
+    return documents
+
+
+async def _upsert_document(
+    container: Any,
+    semaphore: asyncio.Semaphore,
+    document: dict[str, Any],
+) -> tuple[bool, float, str | None]:
+    charge = 0.0
+
+    def response_hook(headers: dict[str, str], _result: object) -> None:
+        nonlocal charge
+        charge = float(headers.get("x-ms-request-charge", 0.0))
+
+    try:
+        async with semaphore:
+            await container.upsert_item(document, response_hook=response_hook)
+        return True, charge, None
+    except Exception as exc:
+        # Keep failures document-scoped so the driver receives aggregate metrics.
+        return False, charge, f"{type(exc).__name__}: {exc}"
+
+
 async def _upload_partition(
     batches: Iterable[Any],
     settings: CosmosSettings,
 ) -> list[dict[str, Any]]:
     import pandas as pd
     from azure.cosmos.aio import CosmosClient
-    from azure.cosmos.exceptions import CosmosHttpResponseError
 
     batch_metrics: list[dict[str, Any]] = []
     semaphore = asyncio.Semaphore(settings.max_concurrency)
@@ -38,31 +69,20 @@ async def _upload_partition(
             settings.container
         )
 
-        async def upsert(document: dict[str, Any]) -> tuple[bool, float, str | None]:
-            charge = 0.0
-
-            def response_hook(headers: dict[str, str], _result: object) -> None:
-                nonlocal charge
-                charge = float(headers.get("x-ms-request-charge", 0.0))
-
-            try:
-                async with semaphore:
-                    await container.upsert_item(document, response_hook=response_hook)
-                return True, charge, None
-            except CosmosHttpResponseError as exc:
-                return False, charge, f"{type(exc).__name__}: {exc}"
-
         buffer_size = max(settings.operation_buffer, settings.max_concurrency)
         for batch in batches:
             started = time.perf_counter()
-            documents = [json.loads(value) for value in batch["document_json"].tolist()]
+            documents = _decode_documents(batch["document_json"].tolist())
             succeeded = 0
             failed = 0
             request_charge = 0.0
             errors: list[str] = []
             for buffered_documents in _chunks(documents, buffer_size):
                 results = await asyncio.gather(
-                    *(upsert(document) for document in buffered_documents)
+                    *(
+                        _upsert_document(container, semaphore, document)
+                        for document in buffered_documents
+                    )
                 )
                 for success, charge, error in results:
                     request_charge += charge

@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock
 
 import pytest
@@ -6,6 +7,9 @@ import pytest
 from insurance_etl.config.settings import RuntimeSettings
 from insurance_etl.orchestration import lane1
 from insurance_etl.shared.models import CosmosWriteError, UploadMetrics
+
+if TYPE_CHECKING:
+    from pyspark.sql import SparkSession
 
 
 class SparkStub:
@@ -38,8 +42,9 @@ def test_cosmos_failure_is_audited_and_original_exception_is_raised(monkeypatch)
     monkeypatch.setattr(lane1, "build_cosmos_documents", Mock(return_value=Mock()))
     monkeypatch.setattr(lane1.CosmosWriter, "write", Mock(side_effect=original))
 
+    spark = cast("SparkSession", SparkStub())
     with pytest.raises(CosmosWriteError) as raised:
-        lane1.run_lane1(SparkStub(), settings())
+        lane1.run_lane1(spark, settings())
 
     assert raised.value is original
     audit_store.record.assert_called_once()
@@ -58,8 +63,9 @@ def test_audit_failure_does_not_mask_original_exception(monkeypatch):
     monkeypatch.setattr(lane1, "UnityCatalogUploadAuditStore", Mock(return_value=audit_store))
     monkeypatch.setattr(lane1.IncrementalExtractor, "extract", Mock(side_effect=original))
 
+    spark = cast("SparkSession", SparkStub())
     with pytest.raises(RuntimeError) as raised:
-        lane1.run_lane1(SparkStub(), settings())
+        lane1.run_lane1(spark, settings())
 
     assert raised.value is original
     audit_store.record.assert_called_once()
