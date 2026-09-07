@@ -30,6 +30,16 @@ def _decode_documents(values: Iterable[str]) -> list[dict[str, Any]]:
     return documents
 
 
+def _create_cosmos_client(settings: CosmosSettings) -> Any:
+    from azure.cosmos.aio import CosmosClient
+
+    return CosmosClient(
+        settings.endpoint,
+        credential=settings.credential,
+        retry_total=settings.retry_total,
+    )
+
+
 async def _upsert_document(
     container: Any,
     semaphore: asyncio.Semaphore,
@@ -55,16 +65,11 @@ async def _upload_partition(
     settings: CosmosSettings,
 ) -> list[dict[str, Any]]:
     import pandas as pd
-    from azure.cosmos.aio import CosmosClient
 
     batch_metrics: list[dict[str, Any]] = []
     semaphore = asyncio.Semaphore(settings.max_concurrency)
 
-    async with CosmosClient(
-        settings.endpoint,
-        credential=settings.credential,
-        retry_total=settings.retry_total,
-    ) as client:
+    async with _create_cosmos_client(settings) as client:
         container = client.get_database_client(settings.database).get_container_client(
             settings.container
         )

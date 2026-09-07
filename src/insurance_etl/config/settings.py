@@ -13,7 +13,10 @@ def _required(values: Mapping[str, str], name: str) -> str:
 
 def _positive_int(values: Mapping[str, str], name: str, default: int) -> int:
     raw = values.get(name, "").strip()
-    value = int(raw) if raw else default
+    try:
+        value = int(raw) if raw else default
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a positive integer") from exc
     if value < 1:
         raise ValueError(f"{name} must be greater than zero")
     return value
