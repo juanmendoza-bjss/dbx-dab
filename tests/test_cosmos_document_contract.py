@@ -2,6 +2,7 @@ import json
 
 from insurance_etl.mapping.cosmos_document import build_cosmos_documents
 
+
 def sample_row(**overrides):
     row = {
         "type": "P",
@@ -44,29 +45,36 @@ def sample_row(**overrides):
         "nm_dr_6_name": None,
         "nm_dr_6_excluded": "-",
         "nm_dr_6_dob": None,
-        "created_on": "2026-08-26T09:54:28.446+00:00",
-        "updated_on": "2026-08-26T09:54:33.228+00:00",
+        # Deliberately use timezone-neutral timestamp literals. Spark timestamp
+        # display follows the remote session timezone, so offset-bearing
+        # strings would make these assertions environment-dependent.
+        "created_on": "2026-08-26 09:54:28.446",
+        "updated_on": "2026-08-26 09:54:33.228",
     }
     row.update(overrides)
     return row
 
 
 def mapped_documents(spark_session, dataset_version, *rows):
-    candidates = spark_session.createDataFrame(list(rows))
+    from pyspark.sql.types import StringType, StructField, StructType
+
+    schema = StructType([StructField(name, StringType(), nullable=True) for name in rows[0]])
+    candidates = spark_session.createDataFrame(list(rows), schema=schema)
     candidates = candidates.withColumn(
         "created_on", candidates.created_on.cast("timestamp")
-    ).withColumn(
-        "updated_on", candidates.updated_on.cast("timestamp")
-    )
+    ).withColumn("updated_on", candidates.updated_on.cast("timestamp"))
+    input_timestamps = candidates.select("created_on", "updated_on").collect()
     result = build_cosmos_documents(
         candidates,
         dataset_version=dataset_version,
     ).collect()
-    return [json.loads(row["document_json"]) for row in result], result
+    return [json.loads(row["document_json"]) for row in result], result, input_timestamps
 
 
 def test_sample_row_maps_to_cosmos_contract(spark_session, dataset_version):
-    documents, output_rows = mapped_documents(spark_session, dataset_version, sample_row())
+    documents, output_rows, input_timestamps = mapped_documents(
+        spark_session, dataset_version, sample_row()
+    )
     document = documents[0]
     payload = document["payload"]
 
@@ -83,11 +91,11 @@ def test_sample_row_maps_to_cosmos_contract(spark_session, dataset_version):
         "dob": "1963-03-28",
         "postcode": "SW3 2DB",
     }
-    assert output_rows[0]["source_watermark"].isoformat().startswith("2026-08-26T09:54:33.228")
+    assert output_rows[0]["source_watermark"] == input_timestamps[0]["updated_on"]
 
 
 def test_named_drivers_are_mapped_and_nulls_are_retained(spark_session, dataset_version):
-    documents, _ = mapped_documents(
+    documents, _, _ = mapped_documents(
         spark_session,
         dataset_version,
         sample_row(
@@ -102,40 +110,44 @@ def test_named_drivers_are_mapped_and_nulls_are_retained(spark_session, dataset_
     drivers = documents[0]["payload"]["named_drivers"]
 
     assert drivers["named_driver_1"] == {
-        "name": "Jamie Graham", "dob": "2000-06-15", "excluded": "N",
+        "name": "Jamie Graham",
+        "dob": "2000-06-15",
+        "excluded": "N",
     }
     assert drivers["named_driver_2"] == {
-        "name": "Taylor Graham", "dob": "1999-12-01", "excluded": "Y",
+        "name": "Taylor Graham",
+        "dob": "1999-12-01",
+        "excluded": "Y",
     }
     assert drivers["named_driver_3"] == {"name": None, "dob": None, "excluded": "-"}
 
 
 def test_updated_on_is_used_as_source_watermark(spark_session, dataset_version):
-    documents, output_rows = mapped_documents(
+    documents, output_rows, input_timestamps = mapped_documents(
         spark_session,
         dataset_version,
         sample_row(
-            created_on="2026-08-26T09:54:33.228+00:00",
-            updated_on="2026-08-27T09:00:00.000+00:00",
+            created_on="2026-08-26 09:54:33.228",
+            updated_on="2026-08-27 09:00:00.000",
         ),
     )
 
     assert documents[0]["id"] == "IVTT006"
-    assert output_rows[0]["source_watermark"].isoformat().startswith("2026-08-27T09:00:00")
+    assert output_rows[0]["source_watermark"] == input_timestamps[0]["updated_on"]
 
 
 def test_null_updated_on_falls_back_to_created_on(spark_session, dataset_version):
-    _, output_rows = mapped_documents(
+    _, output_rows, input_timestamps = mapped_documents(
         spark_session,
         dataset_version,
         sample_row(updated_on=None),
     )
 
-    assert output_rows[0]["source_watermark"].isoformat().startswith("2026-08-26T09:54:28.446")
+    assert output_rows[0]["source_watermark"] == input_timestamps[0]["created_on"]
 
 
 def test_multiple_source_rows_produce_multiple_documents(spark_session, dataset_version):
-    documents, _ = mapped_documents(
+    documents, _, _ = mapped_documents(
         spark_session,
         dataset_version,
         sample_row(vrm="IVTT006"),

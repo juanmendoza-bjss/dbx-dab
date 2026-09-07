@@ -13,8 +13,12 @@ def test_audit_record_maps_all_metrics():
     metrics = UploadMetrics(2, 2, 0, 4.5, 12, source_watermark)
 
     UnityCatalogUploadAuditStore(spark, "audit").record(
-        run_id="run", pipeline_name="p", lane="lane1", status="SUCCEEDED",
-        source_watermark=source_watermark, metrics=metrics,
+        run_id="run",
+        pipeline_name="p",
+        lane="lane1",
+        status="SUCCEEDED",
+        source_watermark=source_watermark,
+        metrics=metrics,
     )
 
     args = spark.sql.call_args.kwargs["args"]
@@ -28,8 +32,12 @@ def test_audit_record_maps_all_metrics():
 def test_setup_creates_both_control_tables(monkeypatch):
     watermark = Mock()
     audit = Mock()
-    monkeypatch.setattr("insurance_etl.orchestration.setup.UnityCatalogWatermarkStore", Mock(return_value=watermark))
-    monkeypatch.setattr("insurance_etl.orchestration.setup.UnityCatalogUploadAuditStore", Mock(return_value=audit))
+    monkeypatch.setattr(
+        "insurance_etl.orchestration.setup.UnityCatalogWatermarkStore", Mock(return_value=watermark)
+    )
+    monkeypatch.setattr(
+        "insurance_etl.orchestration.setup.UnityCatalogUploadAuditStore", Mock(return_value=audit)
+    )
     control = ControlTables("c", "s", "wm", "audit")
 
     ensure_control_tables(Mock(), control, pipeline_name="p")

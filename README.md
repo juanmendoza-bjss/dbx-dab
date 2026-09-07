@@ -31,6 +31,8 @@ docs/                Architecture, deployment, and operating notes
 
 ```bash
 python -m pip install -r requirements.txt
+ruff format --check .
+ruff check .
 python -m pytest
 python -m build --wheel
 ```

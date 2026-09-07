@@ -51,7 +51,7 @@ def spark_session():
     from databricks.connect import DatabricksSession
 
     try:
-        spark = DatabricksSession.builder.getOrCreate()
+        spark = DatabricksSession.builder.serverless().getOrCreate()
     except Exception as exc:
         pytest.skip(f"Databricks Connect session is not configured: {exc}")
 

@@ -106,7 +106,9 @@ async def _upload_partition(
                     "request_charge": request_charge,
                     "duration_ms": int((time.perf_counter() - started) * 1000),
                     "max_source_watermark": (
-                        None if pd.isna(max_source_watermark) else max_source_watermark.to_pydatetime()
+                        None
+                        if pd.isna(max_source_watermark)
+                        else max_source_watermark.to_pydatetime()
                     ),
                     "error_message": " | ".join(errors) or None,
                 }

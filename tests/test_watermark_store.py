@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from typing import Any
 
 import pytest
 
@@ -16,14 +17,16 @@ class Result:
 class SparkStub:
     def __init__(self, watermark=None):
         self.watermark = watermark
-        self.calls = []
+        self.calls: list[tuple[str, dict[str, Any] | None]] = []
 
-    def sql(self, query, args=None):
+    def sql(self, query: str, args: dict[str, Any] | None = None) -> Result:
         self.calls.append((query, args))
         if "SELECT watermark_value" in query:
             rows = [] if self.watermark is None else [{"watermark_value": self.watermark}]
             return Result(rows)
         if "INSERT INTO" in query:
+            if args is None:
+                raise AssertionError("INSERT statements require SQL arguments")
             self.watermark = args["watermark_value"]
         return Result([])
 

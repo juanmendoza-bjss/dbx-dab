@@ -60,15 +60,18 @@ def cosmos_settings():
 
 
 def make_batch(*document_ids, watermark="2026-01-01"):
-    return pd.DataFrame({
-        "document_json": [f'{{"id":"{document_id}"}}' for document_id in document_ids],
-        "source_watermark": pd.to_datetime([watermark] * len(document_ids)),
-    })
+    return pd.DataFrame(
+        {
+            "document_json": [f'{{"id":"{document_id}"}}' for document_id in document_ids],
+            "source_watermark": pd.to_datetime([watermark] * len(document_ids)),
+        }
+    )
 
 
 def test_decode_documents_returns_objects():
     assert writer._decode_documents(['{"id": "1"}', '{"id": "2"}']) == [
-        {"id": "1"}, {"id": "2"},
+        {"id": "1"},
+        {"id": "2"},
     ]
 
 
@@ -86,9 +89,7 @@ def test_decode_documents_rejects_malformed_json():
 )
 def test_upsert_document_converts_exception_to_failure_metric(failure, expected_message):
     result = asyncio.run(
-        writer._upsert_document(
-            ContainerStub([failure]), asyncio.Semaphore(1), {"id": "1"}
-        )
+        writer._upsert_document(ContainerStub([failure]), asyncio.Semaphore(1), {"id": "1"})
     )
 
     assert result == (False, 3.5, expected_message)
@@ -106,7 +107,9 @@ def test_chunks_preserve_documents_and_final_partial_chunk():
     documents = [{"id": str(value)} for value in range(5)]
 
     assert list(writer._chunks(documents, 2)) == [
-        documents[0:2], documents[2:4], documents[4:5],
+        documents[0:2],
+        documents[2:4],
+        documents[4:5],
     ]
 
 
@@ -167,10 +170,12 @@ def test_upload_partition_rejects_bad_json_before_upload(monkeypatch, cosmos_set
         "_create_cosmos_client",
         Mock(return_value=ClientStub(container)),
     )
-    invalid_batch = pd.DataFrame({
-        "document_json": ["not-json"],
-        "source_watermark": pd.to_datetime(["2026-01-01"]),
-    })
+    invalid_batch = pd.DataFrame(
+        {
+            "document_json": ["not-json"],
+            "source_watermark": pd.to_datetime(["2026-01-01"]),
+        }
+    )
 
     with pytest.raises(ValueError, match="Unable to decode Cosmos document JSON"):
         asyncio.run(writer._upload_partition(iter([invalid_batch]), cosmos_settings))
@@ -185,14 +190,14 @@ def test_upload_partition_handles_empty_batch(monkeypatch, cosmos_settings):
         "_create_cosmos_client",
         Mock(return_value=ClientStub(container)),
     )
-    empty_batch = pd.DataFrame({
-        "document_json": pd.Series(dtype=str),
-        "source_watermark": pd.Series(dtype="datetime64[ns]"),
-    })
+    empty_batch = pd.DataFrame(
+        {
+            "document_json": pd.Series(dtype=str),
+            "source_watermark": pd.Series(dtype="datetime64[ns]"),
+        }
+    )
 
-    metrics = asyncio.run(
-        writer._upload_partition(iter([empty_batch]), cosmos_settings)
-    )[0]
+    metrics = asyncio.run(writer._upload_partition(iter([empty_batch]), cosmos_settings))[0]
 
     assert metrics["attempted"] == 0
     assert metrics["succeeded"] == 0
@@ -209,14 +214,16 @@ def test_write_raises_cosmos_write_error_for_aggregate_failure(
     aggregate.repartition.return_value = aggregate
     aggregate.mapInPandas.return_value = aggregate
     aggregate.agg.return_value = aggregate
-    aggregate.collect.return_value = [{
-        "attempted": 2,
-        "succeeded": 1,
-        "failed": 1,
-        "request_charge": 3.5,
-        "max_source_watermark": None,
-        "error_message": "throttled",
-    }]
+    aggregate.collect.return_value = [
+        {
+            "attempted": 2,
+            "succeeded": 1,
+            "failed": 1,
+            "request_charge": 3.5,
+            "max_source_watermark": None,
+            "error_message": "throttled",
+        }
+    ]
 
     with pytest.raises(CosmosWriteError) as raised:
         writer.CosmosWriter(cosmos_settings).write(aggregate)
@@ -233,14 +240,16 @@ def test_write_returns_aggregate_metrics_when_all_documents_succeed(
     aggregate.repartition.return_value = aggregate
     aggregate.mapInPandas.return_value = aggregate
     aggregate.agg.return_value = aggregate
-    aggregate.collect.return_value = [{
-        "attempted": 2,
-        "succeeded": 2,
-        "failed": 0,
-        "request_charge": 7.0,
-        "max_source_watermark": None,
-        "error_message": "",
-    }]
+    aggregate.collect.return_value = [
+        {
+            "attempted": 2,
+            "succeeded": 2,
+            "failed": 0,
+            "request_charge": 7.0,
+            "max_source_watermark": None,
+            "error_message": "",
+        }
+    ]
 
     metrics = writer.CosmosWriter(cosmos_settings).write(aggregate)
 

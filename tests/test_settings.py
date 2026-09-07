@@ -66,12 +66,14 @@ def test_invalid_numeric_settings_are_rejected(runtime_values, name, value):
 
 def test_explicit_numeric_overrides_are_loaded(runtime_values):
     values = runtime_values.copy()
-    values.update({
-        "cosmos_write_partitions": "2",
-        "cosmos_max_concurrency": "3",
-        "cosmos_operation_buffer": "4",
-        "cosmos_retry_total": "5",
-    })
+    values.update(
+        {
+            "cosmos_write_partitions": "2",
+            "cosmos_max_concurrency": "3",
+            "cosmos_operation_buffer": "4",
+            "cosmos_retry_total": "5",
+        }
+    )
 
     settings = RuntimeSettings.from_mapping(values, cosmos_credential="secret")
 

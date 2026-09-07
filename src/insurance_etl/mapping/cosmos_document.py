@@ -31,10 +31,7 @@ def build_cosmos_documents(
     def api_date(column_name: str):
         """Convert source dates stored as YYYYMMDD strings to the API date format."""
         return F.date_format(
-            F.expr(
-                f"try_to_date(CAST(`{column_name}` AS STRING), "
-                f"'{SOURCE_COMPACT_DATE_FORMAT}')"
-            ),
+            F.expr(f"try_to_date(CAST(`{column_name}` AS STRING), '{SOURCE_COMPACT_DATE_FORMAT}')"),
             API_DATE_FORMAT,
         )
 
@@ -71,10 +68,7 @@ def build_cosmos_documents(
                 F.col("ph_postcode").alias("postcode"),
             ).alias("policyholder"),
             F.struct(
-                *[
-                    named_driver(index).alias(f"named_driver_{index}")
-                    for index in range(1,7)
-                ]
+                *[named_driver(index).alias(f"named_driver_{index}") for index in range(1, 7)]
             ).alias("named_drivers"),
             F.date_format("created_on", COSMOS_TIMESTAMP_FORMAT).alias("create_date"),
             F.date_format("updated_on", COSMOS_TIMESTAMP_FORMAT).alias("update_date"),
