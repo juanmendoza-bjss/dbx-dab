@@ -12,7 +12,7 @@ targets:
       # upload_audit_table_location: REPLACE_ME_DEV_EXTERNAL_URI/upload_audit
       cosmos_endpoint: https://cosmos-navigate.documents.azure.com:443/
       cosmos_database: navigate
-      cosmos_container: Juan_test
+      cosmos_container: mib-tpi-latest-vehicle-policies
       cosmos_secret_scope: mib-insurance-silver-sbx
 
       # Conservative smoke-test settings

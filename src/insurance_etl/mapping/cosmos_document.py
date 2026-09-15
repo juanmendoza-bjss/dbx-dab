@@ -43,8 +43,9 @@ def build_cosmos_documents(
         )
 
     document = F.struct(
-        F.col("vrm").alias("id"),
+        F.concat_ws("_", F.col("vrm"), F.col("policy_nbr")).alias("id"),
         F.col("vrm"),
+        "policy_nbr",
         F.lit(dataset_version.isoformat()).alias("datasetVersion"),
         F.struct(
             "vrm",

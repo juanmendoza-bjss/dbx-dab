@@ -78,8 +78,9 @@ def test_sample_row_maps_to_cosmos_contract(spark_session, dataset_version):
     document = documents[0]
     payload = document["payload"]
 
-    assert document["id"] == "IVTT006"
+    assert document["id"] == "IVTT006-GTG52856TES010"
     assert document["vrm"] == "IVTT006"
+    assert document["policy_nbr"] == "GTG52856TES010"
     assert document["datasetVersion"] == "2026-09-04T10:20:30.123456+00:00"
     assert payload["policy_nbr"] == "GTG52856TES010"
     assert payload["insurer"] == "AVIVA INS LTD TEST - 678128716140928872631531278"
@@ -132,7 +133,7 @@ def test_updated_on_is_used_as_source_watermark(spark_session, dataset_version):
         ),
     )
 
-    assert documents[0]["id"] == "IVTT006"
+    assert documents[0]["id"] == "IVTT006-GTG52856TES010"
     assert output_rows[0]["source_watermark"] == input_timestamps[0]["updated_on"]
 
 
@@ -150,8 +151,38 @@ def test_multiple_source_rows_produce_multiple_documents(spark_session, dataset_
     documents, _, _ = mapped_documents(
         spark_session,
         dataset_version,
-        sample_row(vrm="IVTT006"),
-        sample_row(vrm="IVTT007", policy_nbr="POLICY-2"),
+        sample_row(vrm="IVTT006", policy_nbr="POLICY01"),
+        sample_row(vrm="IVTT007", policy_nbr="POLICY02"),
     )
 
-    assert [document["id"] for document in documents] == ["IVTT006", "IVTT007"]
+    assert [document["id"] for document in documents] == ["IVTT006-POLICY01", "IVTT007-POLICY02"]
+
+
+def test_multiple_policies_for_same_vrm_produce_distinct_cosmos_documents(
+    spark_session,
+    dataset_version,
+):
+    documents, _, _ = mapped_documents(
+        spark_session,
+        dataset_version,
+        sample_row(
+            vrm="AB12CDE",
+            policy_nbr="POLICY01",
+        ),
+        sample_row(
+            vrm="AB12CDE",
+            policy_nbr="POLICY02",
+        ),
+    )
+
+    assert len(documents) == 2
+
+    assert [document["id"] for document in documents] == ["AB12CDE_POLICY01", "AB12CDE_POLICY02"]
+
+    assert [document["vrm"] for document in documents] == ["AB12CDE", "AB12CDE"]
+
+    assert [document["policy_nbr"] for document in documents] == ["POLICY01", "POLICY02"]
+
+    assert [document["payload"]["policy_nbr"] for document in documents] == ["POLICY01", "POLICY02"]
+
+    assert len({document["id"] for document in documents}) == 2
