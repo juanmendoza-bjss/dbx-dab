@@ -82,9 +82,9 @@ class CosmosSettings:
     credential: str
     database: str
     container: str
-    write_partitions: int = 64
-    max_concurrency: int = 32
-    operation_buffer: int = 128
+    write_partitions: int = 16
+    max_concurrency: int = 8
+    operation_buffer: int = 64
     retry_total: int = 9
 
 

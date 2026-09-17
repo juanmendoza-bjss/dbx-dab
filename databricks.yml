@@ -71,11 +71,11 @@ variables:
   cosmos_key_secret:
     default: tpi-dev-cosdb-key
   cosmos_write_partitions:
-    default: 64
+    default: 16
   cosmos_max_concurrency:
-    default: 32
+    default: 8
   cosmos_operation_buffer:
-    default: 128
+    default: 64
   cosmos_retry_total:
     default: 9
 
