@@ -1,24 +1,17 @@
 from __future__ import annotations
 
-# from datetime import datetime, timezone
 from datetime import datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame
 
-# COSMOS_TIMEZONE = "UTC"
+
 COSMOS_TIMESTAMP_FORMAT = "yyyy-MM-dd'T'HH:mm:ss.SSSSSSxxx"
 API_DATE_FORMAT = "yyyy-MM-dd"
 SOURCE_COMPACT_DATE_FORMAT = "yyyyMMdd"
 COSMOS_ID_DELIMITER = "-"
 COSMOS_ILLEGAL_ID_CHARACTERS = r"[/\?#]"
-
-# def format_dataset_version(value: datetime) -> str:
-#     """Normalize an aware run timestamp to the UTC Cosmos ISO 8601 contract."""
-#     if value.tzinfo is None or value.utcoffset() is None:
-#         raise ValueError("dataset_version must include timezone information")
-#     return value.astimezone(timezone.utc).isoformat(timespec="microseconds")
 
 
 def build_cosmos_documents(

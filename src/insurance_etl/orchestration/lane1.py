@@ -6,13 +6,11 @@ from datetime import datetime, timezone
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-# from zoneinfo import ZoneInfo
 from insurance_etl.audit.store import UnityCatalogUploadAuditStore
 from insurance_etl.config.settings import RuntimeSettings
 from insurance_etl.cosmos.writer import CosmosWriter
 from insurance_etl.extraction.incremental import IncrementalExtractor
 
-# from insurance_etl.mapping.cosmos_document import COSMOS_TIMEZONE, build_cosmos_documents
 from insurance_etl.mapping.cosmos_document import build_cosmos_documents
 from insurance_etl.shared.models import CosmosWriteError, UploadMetrics
 from insurance_etl.watermark.store import UnityCatalogWatermarkStore
@@ -50,8 +48,6 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
     run_id = str(uuid4())
     stage = "initialise"
     current_watermark = None
-    # spark.conf.set("spark.sql.session.timeZone", COSMOS_TIMEZONE)
-    # dataset_version = datetime.now(ZoneInfo(COSMOS_TIMEZONE))
     spark.conf.set("spark.sql.session.timeZone", "UTC")
     dataset_version = datetime.now(timezone.utc)
     watermark_store = UnityCatalogWatermarkStore(
