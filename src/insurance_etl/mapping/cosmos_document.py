@@ -11,7 +11,8 @@ if TYPE_CHECKING:
 COSMOS_TIMESTAMP_FORMAT = "yyyy-MM-dd'T'HH:mm:ss.SSSSSSxxx"
 API_DATE_FORMAT = "yyyy-MM-dd"
 SOURCE_COMPACT_DATE_FORMAT = "yyyyMMdd"
-
+COSMOS_ID_DELIMITER = "-"
+COSMOS_ILLEGAL_ID_CHARACTERS = r"[/\?#]"
 
 # def format_dataset_version(value: datetime) -> str:
 #     """Normalize an aware run timestamp to the UTC Cosmos ISO 8601 contract."""
@@ -28,6 +29,14 @@ def build_cosmos_documents(
     """Map SQL output to compact JSON while retaining the source watermark column."""
     from pyspark.sql import functions as F
 
+    def cosmos_id_sanitation(column_name: str):
+        """Replace characters that are illegal in a Cosmos DB item ID."""
+        return F.regexp_replace(
+            F.col(column_name).cast("string"),
+            COSMOS_ILLEGAL_ID_CHARACTERS,
+            COSMOS_ID_DELIMITER,
+        )
+
     def api_date(column_name: str):
         """Convert source dates stored as YYYYMMDD strings to the API date format."""
         return F.date_format(
@@ -42,8 +51,10 @@ def build_cosmos_documents(
             F.col(f"nm_dr_{index}_excluded").alias("excluded"),
         )
 
+    policy_for_id = cosmos_id_sanitation("policy_nbr")
+
     document = F.struct(
-        F.concat_ws("_", F.col("vrm"), F.col("policy_nbr")).alias("id"),
+        F.concat_ws(COSMOS_ID_DELIMITER, "vrm", policy_for_id).alias("id"),
         F.col("vrm"),
         "policy_nbr",
         F.lit(dataset_version.isoformat()).alias("datasetVersion"),
