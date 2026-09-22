@@ -176,13 +176,8 @@ def test_multiple_policies_for_same_vrm_produce_distinct_cosmos_documents(
     )
 
     assert len(documents) == 2
-
     assert [document["id"] for document in documents] == ["AB12CDE_POLICY01", "AB12CDE_POLICY02"]
-
     assert [document["vrm"] for document in documents] == ["AB12CDE", "AB12CDE"]
-
     assert [document["policy_nbr"] for document in documents] == ["POLICY01", "POLICY02"]
-
     assert [document["payload"]["policy_nbr"] for document in documents] == ["POLICY01", "POLICY02"]
-
     assert len({document["id"] for document in documents}) == 2
