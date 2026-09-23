@@ -31,7 +31,44 @@ READ_DIRECTORY = os.getenv("BULK_READ_DIRECTORY", "read")
 MAX_FILE_SIZE_BYTES = 1 * 1024 * 1024
 INSURANCE_API_URL = os.getenv("INSURANCE_API_URL", "")
 INSURANCE_API_TIMEOUT_SECONDS = float(os.getenv("INSURANCE_API_TIMEOUT_SECONDS", "30"))
-OUTPUT_FIELDS = ["vrm", "api_status_code", "api_status_message"]
+BASE_OUTPUT_FIELDS = ["vrm", "api_status_code", "api_status_message"]
+PAYLOAD_OUTPUT_FIELDS = [
+    "policy_nbr",
+    "ppcc",
+    "cou_code",
+    "cou_description",
+    "eff_date",
+    "exp_date",
+    "type",
+    "insurer",
+    "usage_taxi_phv",
+    "usage_goods",
+    "usage_commercial",
+    "policyholder_name",
+    "policyholder_age",
+    "policyholder_postcode",
+    "named_driver_1_name",
+    "named_driver_1_age",
+    "named_driver_1_excluded",
+    "named_driver_2_name",
+    "named_driver_2_age",
+    "named_driver_2_excluded",
+    "named_driver_3_name",
+    "named_driver_3_age",
+    "named_driver_3_excluded",
+    "named_driver_4_name",
+    "named_driver_4_age",
+    "named_driver_4_excluded",
+    "named_driver_5_name",
+    "named_driver_5_age",
+    "named_driver_5_excluded",
+    "named_driver_6_name",
+    "named_driver_6_age",
+    "named_driver_6_excluded",
+    "create_date",
+    "update_date",
+    "upload_date",
+]
 
 
 def utc_now() -> datetime:
@@ -89,16 +126,19 @@ def validate_input_csv(raw: bytes) -> None:
     ]
     delimiter_sample = "\n".join(sample_lines)
     try:
-        dialect = csv.Sniffer().sniff(delimiter_sample, delimiters=",;\t|")
+        detected_dialect = csv.Sniffer().sniff(delimiter_sample, delimiters=",;\t|")
     except csv.Error:
-        dialect = None
-    if dialect is not None and dialect.delimiter != ",":
+        detected_dialect = None
+    if detected_dialect is not None and detected_dialect.delimiter != ",":
         raise ValueError(
-            f"Invalid delimiter {dialect.delimiter!r}; files must use comma (,) as the delimiter"
+            f"Invalid delimiter {detected_dialect.delimiter!r}; files must use comma (,) as the delimiter"
         )
 
     try:
-        rows = list(csv.reader(io.StringIO(text, newline=""), dialect=dialect, strict=True))
+        # No detected delimiter is valid for a single-column CSV. Use the
+        # standard comma-based Excel dialect as the parser fallback.
+        parser_dialect = detected_dialect or csv.excel
+        rows = list(csv.reader(io.StringIO(text, newline=""), dialect=parser_dialect, strict=True))
     except csv.Error as exc:
         raise ValueError(f"Malformed CSV: {exc}") from exc
 
@@ -196,8 +236,30 @@ class CriticalApiFailure(RuntimeError):
     """Raised when the insurance API cannot support file processing."""
 
 
+def flatten_payload(value: object, prefix: str = "") -> dict[str, str]:
+    """Flatten nested payload dictionaries into underscore-separated fields."""
+    flattened: dict[str, str] = {}
+
+    if isinstance(value, dict):
+        for key, nested_value in value.items():
+            # named_drivers is a grouping object. Its child keys already
+            # identify the driver, so omit named_drivers from the column name.
+            child_prefix = str(key) if not prefix or prefix == "named_drivers" else f"{prefix}_{key}"
+            if prefix == "named_drivers":
+                child_prefix = str(key)
+            flattened.update(flatten_payload(nested_value, child_prefix))
+    elif isinstance(value, list):
+        for index, nested_value in enumerate(value, start=1):
+            child_prefix = f"{prefix}_{index}" if prefix else str(index)
+            flattened.update(flatten_payload(nested_value, child_prefix))
+    else:
+        flattened[prefix] = "" if value is None else str(value)
+
+    return flattened
+
+
 def call_insurance_api(vrm: str) -> dict[str, str]:
-    """Call the configured API and return the three output fields."""
+    """Call the API and return base fields plus flattened payload fields."""
     if not INSURANCE_API_URL:
         raise CriticalApiFailure("INSURANCE_API_URL is not configured")
 
@@ -229,16 +291,34 @@ def call_insurance_api(vrm: str) -> dict[str, str]:
     else:
         message = response.text.strip() or f"HTTP {status_code}"
 
-    return {
+    result = {
         "vrm": vrm,
         "api_status_code": str(status_code),
         "api_status_message": message,
     }
 
+    if status_code == 200:
+        try:
+            response_body = response.json()
+        except ValueError as exc:
+            raise CriticalApiFailure("Insurance API returned invalid JSON for HTTP 200") from exc
+
+        payload = response_body.get("payload") if isinstance(response_body, dict) else None
+        if isinstance(payload, list) and payload and isinstance(payload[0], dict):
+            result.update(flatten_payload(payload[0]))
+
+    return result
+
 
 def build_output_csv(rows: list[dict[str, str]]) -> bytes:
     output = io.StringIO(newline="")
-    writer = csv.DictWriter(output, fieldnames=OUTPUT_FIELDS, lineterminator="\n")
+    output_fields = list(BASE_OUTPUT_FIELDS) + list(PAYLOAD_OUTPUT_FIELDS)
+    for row in rows:
+        for field in row:
+            if field not in output_fields:
+                output_fields.append(field)
+
+    writer = csv.DictWriter(output, fieldnames=output_fields, lineterminator="\n")
     writer.writeheader()
     writer.writerows(rows)
     return output.getvalue().encode("utf-8")
