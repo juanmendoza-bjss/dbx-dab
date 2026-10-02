@@ -1,22 +1,17 @@
+"""Environment-backed application configuration."""
 import os
 
-STORAGE_CONNECTION_SETTING = "AzureWebJobsStorage"
 STORAGE_CONTAINER_NAME = os.getenv("BULK_STORAGE_CONTAINER", "testing")
 LANDING_DIRECTORY = os.getenv("BULK_LANDING_DIRECTORY", "landing")
 READ_DIRECTORY = os.getenv("BULK_READ_DIRECTORY", "read")
+QUEUE_NAME = os.getenv("BULK_QUEUE_NAME", "tpi-dev-bulk-loader-que")
+QUEUE_CONNECTION_SETTING = os.getenv("BULK_QUEUE_STORAGE_CONNECTION_SETTING", "AzureWebJobsStorage")
+STORAGE_CONNECTION_SETTING = os.getenv("BULK_STORAGE_CONNECTION_SETTING", "AzureWebJobsStorage")
 MAX_FILE_SIZE_BYTES = 1 * 1024 * 1024
 INSURANCE_API_URL = os.getenv("INSURANCE_API_URL", "")
 INSURANCE_API_TIMEOUT_SECONDS = float(os.getenv("INSURANCE_API_TIMEOUT_SECONDS", "30"))
 BASE_OUTPUT_FIELDS = ["vrm", "api_status_code", "api_status_message"]
-PAYLOAD_OUTPUT_FIELDS = [
-    "policy_nbr", "ppcc", "cou_code", "cou_description", "eff_date", "exp_date",
-    "type", "insurer", "usage_taxi_phv", "usage_goods", "usage_commercial",
-    "policyholder_name", "policyholder_age", "policyholder_postcode",
-]
+PAYLOAD_OUTPUT_FIELDS = ["policy_nbr", "ppcc", "cou_code", "cou_description", "eff_date", "exp_date", "type", "insurer", "usage_taxi_phv", "usage_goods", "usage_commercial", "policyholder_name", "policyholder_age", "policyholder_postcode"]
 for driver_number in range(1, 7):
-    PAYLOAD_OUTPUT_FIELDS.extend([
-        f"named_driver_{driver_number}_name",
-        f"named_driver_{driver_number}_age",
-        f"named_driver_{driver_number}_excluded",
-    ])
+    PAYLOAD_OUTPUT_FIELDS.extend([f"named_driver_{driver_number}_name", f"named_driver_{driver_number}_age", f"named_driver_{driver_number}_excluded"])
 PAYLOAD_OUTPUT_FIELDS.extend(["create_date", "update_date", "upload_date"])

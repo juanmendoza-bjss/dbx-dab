@@ -17,23 +17,27 @@ from shared.output import build_output_csv
 class FileProcessingRegressionTests(unittest.TestCase):
     def test_valid_input_with_additional_columns(self):
         raw = b"vrm,reference,case_id\nAB12CDE,123,A1\ncount=1\n"
-        self.assertIsNone(validate_input_csv(raw))
+        self.assertIsNone(validate_input_csv(raw, "client1.csv"))
         self.assertEqual(extract_validated_vrms(raw), ["AB12CDE"])
 
     def test_single_column_input_without_delimiter_is_valid(self):
-        self.assertIsNone(validate_input_csv(b"vrm\nAB12CDE\ncount=1\n"))
+        self.assertIsNone(validate_input_csv(b"vrm\nAB12CDE\ncount=1\n", "client1.csv"))
 
     def test_non_comma_delimiter_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Invalid delimiter"):
-            validate_input_csv(b"vrm;reference\nAB12CDE;123\ncount=1\n")
+            validate_input_csv(b"vrm;reference\nAB12CDE;123\ncount=1\n", "client1.csv")
 
     def test_empty_vrm_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "VRM values must not be empty"):
-            validate_input_csv(b"vrm,reference\n,123\ncount=1\n")
+            validate_input_csv(b"vrm,reference\n,123\ncount=1\n", "client1.csv")
 
     def test_count_mismatch_is_rejected(self):
         with self.assertRaisesRegex(ValueError, "Footer count mismatch"):
-            validate_input_csv(b"vrm\nAB12CDE\ncount=2\n")
+            validate_input_csv(b"vrm\nAB12CDE\ncount=2\n", "client1.csv")
+
+    def test_non_csv_filename_is_rejected(self):
+        with self.assertRaisesRegex(ValueError, r"\.csv"):
+            validate_input_csv(b"vrm\nAB12CDE\ncount=1\n", "client1.txt")
 
     def test_payload_flattening_omits_named_drivers_group(self):
         flattened = flatten_payload({
