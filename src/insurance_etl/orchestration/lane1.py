@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from pyspark.sql import SparkSession
 
 LOGGER = logging.getLogger(__name__)
-
+import json
 
 def _record_failure_audit(
     audit_store: UnityCatalogUploadAuditStore,
@@ -41,6 +41,62 @@ def _record_failure_audit(
         )
     except Exception:
         LOGGER.exception("Failed to write failure audit run_id=%s", run_id)
+
+def log_dataframe_diagnostic(
+    dataframe,
+    *,
+    name: str,
+    run_id: str,
+    sample_size: int = 2,
+) -> None:
+    schema = [
+        {
+            "name": field.name,
+            "type": field.dataType.simpleString(),
+            "nullable": field.nullable,
+        }
+        for field in dataframe.schema.fields
+    ]
+
+    LOGGER.info(
+        "DataFrame schema name=%s run_id=%s schema=%s",
+        name,
+        run_id,
+        json.dumps(schema),
+    )
+
+    try:
+        sample_rows = [
+            row.asDict(recursive=True)
+            for row in dataframe.limit(sample_size).collect()
+        ]
+
+        LOGGER.info(
+            "DataFrame sample name=%s run_id=%s rows=%s",
+            name,
+            run_id,
+            json.dumps(sample_rows, default=str),
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            f"DataFrame sample failed name={name}; "
+            f"schema={json.dumps(schema)}; "
+            f"{type(exc).__name__}: {exc}"
+        ) from exc
+
+    try:
+        row_count = dataframe.count()
+
+        LOGGER.info(
+            f"DataFrame count name={name} "
+            f"run_id={run_id} count={row_count}"
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            f"DataFrame full count failed name={name}; "
+            f"schema={json.dumps(schema)}; "
+            f"{type(exc).__name__}: {exc}"
+        ) from exc
 
 
 def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
@@ -68,8 +124,22 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
         stage = "extract"
         candidates = IncrementalExtractor(spark, settings.source).extract(current_watermark)
 
+        log_dataframe_diagnostic(
+            candidates,
+            name="candidates",
+            run_id=run_id,
+            sample_size=2,
+        )
+
         stage = "map_documents"
         documents = build_cosmos_documents(candidates, dataset_version=dataset_version)
+
+        log_dataframe_diagnostic(
+            documents,
+            name="documents",
+            run_id=run_id,
+            sample_size=2,
+        )
 
         stage = "write_cosmos"
         metrics = CosmosWriter(settings.cosmos).write(documents)

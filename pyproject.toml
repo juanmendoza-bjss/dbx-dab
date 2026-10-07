@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "insurance-etl"
-version = "0.1.0"
+version = "0.1.1"
 description = "Databricks-native publisher for MIB insurance serving documents"
 readme = "README.md"
 requires-python = ">=3.10,<3.13"
