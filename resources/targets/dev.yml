@@ -3,17 +3,17 @@ targets:
     default: true
     mode: development
     variables:
-      source_catalog: dbr_mib_navigate
+      source_catalog: dev_bronze
       source_schema: nav_mipd
       combined_source_schema: nav_combined
-      control_catalog: lakeflow_job
-      control_schema: mib_insurance_operations
+      control_catalog: dev_bronze
+      control_schema: tpi_landing
       # watermark_table_location: REPLACE_ME_DEV_EXTERNAL_URI/watermark
       # upload_audit_table_location: REPLACE_ME_DEV_EXTERNAL_URI/upload_audit
-      cosmos_endpoint: https://cosmos-navigate.documents.azure.com:443/
-      cosmos_database: navigate
-      cosmos_container: mib-tpi-latest-vehicle-policies
-      cosmos_secret_scope: mib-insurance-silver-sbx
+      cosmos_endpoint: https://cxxx-dev-cosdb.documents.azure.com:443/
+      cosmos_database: tpi-service-db
+      cosmos_container: tpi-latest-vehicle-policies
+      cosmos_secret_scope: tpi-dev-cosmos
 
       # Conservative smoke-test settings
       cosmos_write_partitions: 4

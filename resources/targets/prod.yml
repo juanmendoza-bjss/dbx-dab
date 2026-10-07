@@ -1,14 +1,17 @@
 targets:
   prod:
     mode: production
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
     variables:
-      source_catalog: REPLACE_ME_PROD_SOURCE_CATALOG
+      source_catalog: prod_bronze
       source_schema: nav_mipd
-      control_catalog: REPLACE_ME_PROD_CONTROL_CATALOG
-      control_schema: insurance_operations
-      watermark_table_location: REPLACE_ME_PROD_EXTERNAL_URI/watermark
-      upload_audit_table_location: REPLACE_ME_PROD_EXTERNAL_URI/upload_audit
-      cosmos_endpoint: https://REPLACE_ME_PROD.documents.azure.com:443/
-      cosmos_database: REPLACE_ME_PROD_DATABASE
-      cosmos_container: REPLACE_ME_PROD_CONTAINER
-      cosmos_secret_scope: REPLACE_ME_PROD_SECRET_SCOPE
+      combined_source_schema: nav_combined
+      control_catalog: prod_bronze
+      control_schema: tpi_landing
+      # watermark_table_location: abfss:///watermark
+      # upload_audit_table_location: abfss:///upload_audit
+      cosmos_endpoint: https://xxx-prod-cosdb.documents.azure.com:443/
+      cosmos_database: tpi-service-db
+      cosmos_container: tpi-latest-vehicle-policies
+      cosmos_secret_scope: tpi-prod-cosmos

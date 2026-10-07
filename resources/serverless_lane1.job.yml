@@ -1,6 +1,6 @@
 resources:
   jobs:
-    lane1_publish:
+    serverless_lane1_publish:
       name: ${bundle.target}-insurance-lane1-publish
       description: Hourly incremental publication from Databricks Silver to Cosmos DB.
       max_concurrent_runs: 1

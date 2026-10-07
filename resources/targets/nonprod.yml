@@ -1,0 +1,17 @@
+targets:
+  nonprod:
+    mode: production
+    workspace:
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      source_catalog: nonprod_bronze
+      source_schema: nav_mipd
+      combined_source_schema: nav_combined
+      control_catalog: nonprod_bronze
+      control_schema: tpi_landing
+      # watermark_table_location: abfss:///watermark
+      # upload_audit_table_location: abfss:///upload_audit
+      cosmos_endpoint: https://xxx-nonprod-cosdb.documents.azure.com:443/
+      cosmos_database: tpi-service-db
+      cosmos_container: tpi-latest-vehicle-policies
+      cosmos_secret_scope: tpi-nonprod-cosmos
