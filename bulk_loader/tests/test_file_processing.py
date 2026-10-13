@@ -11,7 +11,7 @@ if PROJECT_ROOT not in sys.path:
 
 from shared.api_client import CriticalApiFailure, call_insurance_api, flatten_payload
 from shared.csv_validation import extract_validated_vrms, validate_input_csv
-from shared.output import build_output_csv
+from bulk_loader.shared.output_csv import build_output_csv
 
 
 class FileProcessingRegressionTests(unittest.TestCase):

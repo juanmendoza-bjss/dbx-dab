@@ -147,18 +147,9 @@ class CosmosWriter:
         from pyspark.sql import functions as F
 
         upload_started = time.perf_counter()
-
-        metric_df = (
-            documents
-            .repartition(self._settings.write_partitions)
-            .mapInPandas(
-                _partition_uploader(self._settings),
-                schema=self.METRIC_SCHEMA,
-            )
-        )
-
-        aggregated_df = (
-            metric_df
+        rows = (
+            documents.repartition(self._settings.write_partitions)
+            .mapInPandas(_partition_uploader(self._settings), schema=self.METRIC_SCHEMA)
             .agg(
                 F.coalesce(F.sum("attempted"), F.lit(0)).alias("attempted"),
                 F.coalesce(F.sum("succeeded"), F.lit(0)).alias("succeeded"),
@@ -168,9 +159,8 @@ class CosmosWriter:
                 F.max("max_source_watermark").alias("max_source_watermark"),
                 F.concat_ws(" | ", F.collect_list("error_message")).alias("error_message"),
             )
+            .collect()
         )
-
-        rows = aggregated_df.collect()
         row = rows[0]
         metrics = UploadMetrics(
             attempted=row["attempted"],

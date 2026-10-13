@@ -7,20 +7,55 @@ import os
 from azure.core.exceptions import AzureError
 from azure.storage.queue import QueueClient
 
-from .config import QUEUE_CONNECTION_SETTING, QUEUE_NAME
+from .config import QUEUE_NAME, STORAGE_CONNECTION_SETTING
+from .paths import get_client_and_filename
+
+def queue_message_for_clean_file(parsed_scan: dict[str, object]) -> dict[str, object]:
+    """Build the stable message contract passed to ClientCsvBulkProcessing Function."""
+    blob_uri = str(parsed_scan["blob_uri"])
+    blob_path = blob_uri.split(".net/", 1)[-1]
+    container, separator, blob_name = blob_path.partition("/")
+    if not separator or not container or not blob_name:
+        raise ValueError("Malware event contains an invalid blob URI")
+
+    client, filename = get_client_and_filename(f"{container}/{blob_name}")
+    return {
+        "container": container,
+        "blob_name": blob_name,
+        "client": client,
+        "filename": filename,
+        "blob_uri": blob_uri,
+        "scan_result": parsed_scan["scan_result"],
+        "correlation_id": parsed_scan.get("correlation_id"),
+        "etag": parsed_scan.get("etag"),
+        "scan_finished_time_utc": parsed_scan.get("scan_finished_time_utc"),
+    }
 
 
-def enqueue_message(message: dict[str, object]) -> None:
-    connection = os.getenv(QUEUE_CONNECTION_SETTING)
-    if not connection:
-        raise RuntimeError(f"{QUEUE_CONNECTION_SETTING} is not configured")
-    queue: QueueClient | None = None
+def enqueue_clean_file(message: dict[str, object]) -> None:
+    """Send a clean-file message to the dedicated bulk-loader queue."""
+    connection_string = os.getenv(STORAGE_CONNECTION_SETTING)
+    if not connection_string:
+        raise RuntimeError(
+            f"Queue connection setting {STORAGE_CONNECTION_SETTING!r} is not configured"
+        )
+
+    queue = QueueClient.from_connection_string(
+        conn_str=connection_string,
+        queue_name=QUEUE_NAME,
+    )
     try:
-        queue = QueueClient.from_connection_string(conn_str=connection, queue_name=QUEUE_NAME)
         queue.send_message(json.dumps(message))
-    except AzureError as exc:
-        logging.exception("Azure Storage Queue message send failed: queue=%s", QUEUE_NAME)
-        raise RuntimeError(f"Could not send message to Storage Queue {QUEUE_NAME!r}") from exc
+        logging.info(
+            "Queue message sent successfully: queue=%s blob_name=%s",
+            QUEUE_NAME,
+            message.get("blob_name"),
+        )
+    except AzureError:
+        logging.exception(
+            "Azure Storage Queue message send failed: queue=%s",
+            QUEUE_NAME,
+        )
+        raise
     finally:
-        if queue is not None:
-            queue.close()
+        queue.close()
