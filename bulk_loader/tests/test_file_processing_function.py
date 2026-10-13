@@ -1,0 +1,296 @@
+"""Regression tests for the existing clean-file processing behaviour."""
+
+from unittest.mock import ANY, Mock, patch
+
+import pytest
+from azure.core.exceptions import AzureError
+
+from blueprints.file_processing import process_client_csv
+from shared.api_client import CriticalApiFailure
+
+
+def _storage_client(container_client):
+    storage_client = Mock()
+    storage_client.get_container_client.return_value = container_client
+    return storage_client
+
+
+def test_clean_file_creates_output_flag_and_deletes_input(
+    queue_message, clean_queue_message, valid_csv_bytes
+):
+    container_client = Mock()
+    container_client.download_blob.return_value.readall.return_value = valid_csv_bytes
+    api_row = {
+        "vrm": "AB12CDE",
+        "api_status_code": "200",
+        "api_status_message": "OK",
+    }
+
+    with (
+        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.validate_input_csv") as validate_csv,
+        patch("blueprints.file_processing.extract_validated_vrms", return_value=["AB12CDE"]),
+        patch("blueprints.file_processing.call_insurance_api", return_value=api_row) as call_api,
+        patch("blueprints.file_processing.output_name", return_value="read/client1/result.csv"),
+        patch("blueprints.file_processing.write_flag") as write_flag,
+    ):
+        process_client_csv(queue_message(clean_queue_message))
+
+    validate_csv.assert_called_once_with(valid_csv_bytes, "client1_valid_file.csv")
+    call_api.assert_called_once_with("AB12CDE")
+    container_client.upload_blob.assert_any_call(
+        name="read/client1/result.csv",
+        data=ANY,
+        overwrite=True,
+    )
+    write_flag.assert_called_once()
+    container_client.delete_blob.assert_called_once_with(
+        "inbound/client1/client1_valid_file.csv"
+    )
+
+
+def test_invalid_csv_writes_failed_flag_and_does_not_call_api(
+    queue_message, clean_queue_message
+):
+    container_client = Mock()
+    container_client.download_blob.return_value.readall.return_value = b"not a valid csv"
+
+    with (
+        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch(
+            "blueprints.file_processing.validate_input_csv",
+            side_effect=ValueError("Invalid delimiter")
+        ),
+        patch("blueprints.file_processing.call_insurance_api") as call_api,
+        patch("blueprints.file_processing.write_flag") as write_flag,
+    ):
+        process_client_csv(queue_message(clean_queue_message))
+
+    assert write_flag.call_args.args[3] == "FAILED"
+    assert "Invalid delimiter" in write_flag.call_args.args[4]["reason"]
+    call_api.assert_not_called()
+    container_client.upload_blob.assert_not_called()
+    container_client.delete_blob.assert_not_called()
+
+
+def test_clean_file_with_record_failure_writes_partial_flag(
+    queue_message, clean_queue_message, valid_csv_bytes
+):
+    container_client = Mock()
+    container_client.download_blob.return_value.readall.return_value = valid_csv_bytes
+    api_row = {
+        "vrm": "AB12CDE",
+        "api_status_code": "404",
+        "api_status_message": "No insurance record found",
+    }
+
+    with (
+        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.call_insurance_api", return_value=api_row),
+        patch("blueprints.file_processing.output_name", return_value="read/client1/result.csv"),
+        patch("blueprints.file_processing.write_flag") as write_flag,
+    ):
+        process_client_csv(queue_message(clean_queue_message))
+
+    assert write_flag.call_args.args[3] == "PARTIAL"
+    container_client.delete_blob.assert_called_once()
+
+
+def test_critical_api_failure_writes_failed_flag_without_output(
+    queue_message, clean_queue_message, valid_csv_bytes
+):
+    container_client = Mock()
+    container_client.download_blob.return_value.readall.return_value = valid_csv_bytes
+
+    with (
+        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch(
+            "blueprints.file_processing.call_insurance_api",
+            side_effect=CriticalApiFailure("API unavailable"),
+        ),
+        patch("blueprints.file_processing.write_flag") as write_flag,
+    ):
+        process_client_csv(queue_message(clean_queue_message))
+
+    assert write_flag.call_args.args[3] == "FAILED"
+    container_client.upload_blob.assert_not_called()
+    container_client.delete_blob.assert_not_called()
+
+
+def test_output_storage_failure_is_propagated(
+    queue_message, clean_queue_message, valid_csv_bytes
+):
+    container_client = Mock()
+    container_client.download_blob.return_value.readall.return_value = valid_csv_bytes
+    container_client.upload_blob.side_effect = AzureError("output storage unavailable")
+
+    with (
+        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.call_insurance_api", return_value={
+            "vrm": "AB12CDE",
+            "api_status_code": "200",
+            "api_status_message": "OK",
+        }),
+    ):
+        with pytest.raises(AzureError, match="output storage unavailable"):
+            process_client_csv(queue_message(clean_queue_message))
+
+    container_client.delete_blob.assert_not_called()
+
+
+def test_flag_storage_failure_is_propagated(
+    queue_message, clean_queue_message, valid_csv_bytes
+):
+    container_client = Mock()
+    container_client.download_blob.return_value.readall.return_value = valid_csv_bytes
+
+    with (
+        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.call_insurance_api", return_value={
+            "vrm": "AB12CDE",
+            "api_status_code": "200",
+            "api_status_message": "OK",
+        }),
+        patch(
+            "blueprints.file_processing.write_flag",
+            side_effect=AzureError("flag storage unavailable"),
+        ),
+    ):
+        with pytest.raises(AzureError, match="flag storage unavailable"):
+            process_client_csv(queue_message(clean_queue_message))
+
+    container_client.delete_blob.assert_not_called()
+
+
+def test_multiple_successful_records_write_success_metrics(
+    queue_message, clean_queue_message
+):
+    raw_csv = b"vrm\nAB12CDE\nCK68ZDD\ncount=2\n"
+    container_client = Mock()
+    container_client.download_blob.return_value.readall.return_value = raw_csv
+    api_rows = [
+        {"vrm": "AB12CDE", "api_status_code": "200", "api_status_message": "OK"},
+        {"vrm": "CK68ZDD", "api_status_code": "200", "api_status_message": "OK"},
+    ]
+
+    with (
+        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.extract_validated_vrms", return_value=["AB12CDE", "CK68ZDD"]),
+        patch("blueprints.file_processing.call_insurance_api", side_effect=api_rows),
+        patch("blueprints.file_processing.write_flag") as write_flag,
+    ):
+        process_client_csv(queue_message(clean_queue_message))
+
+    flag = write_flag.call_args.args[4]
+    assert write_flag.call_args.args[3] == "SUCCESS"
+    assert flag["total_records_processed"] == 2
+    assert flag["total_successes"] == 2
+    assert flag["total_partial_failures"] == 0
+    assert flag["reason"] == "None"
+    container_client.delete_blob.assert_called_once()
+
+
+def test_mixed_api_results_write_partial_metrics(
+    queue_message, clean_queue_message
+):
+    raw_csv = b"vrm\nAB12CDE\nCK68ZDD\ncount=2\n"
+    container_client = Mock()
+    container_client.download_blob.return_value.readall.return_value = raw_csv
+    api_rows = [
+        {"vrm": "AB12CDE", "api_status_code": "200", "api_status_message": "OK"},
+        {
+            "vrm": "CK68ZDD",
+            "api_status_code": "404",
+            "api_status_message": "No insurance record found",
+        },
+    ]
+
+    with (
+        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.extract_validated_vrms", return_value=["AB12CDE", "CK68ZDD"]),
+        patch("blueprints.file_processing.call_insurance_api", side_effect=api_rows),
+        patch("blueprints.file_processing.write_flag") as write_flag,
+    ):
+        process_client_csv(queue_message(clean_queue_message))
+
+    flag = write_flag.call_args.args[4]
+    assert write_flag.call_args.args[3] == "PARTIAL"
+    assert flag["total_records_processed"] == 2
+    assert flag["total_successes"] == 1
+    assert flag["total_partial_failures"] == 1
+    container_client.delete_blob.assert_called_once()
+
+
+def test_critical_api_failure_after_progress_writes_failed_metrics(
+    queue_message, clean_queue_message
+):
+    raw_csv = b"vrm\nAB12CDE\nCK68ZDD\ncount=2\n"
+    container_client = Mock()
+    container_client.download_blob.return_value.readall.return_value = raw_csv
+    successful_row = {
+        "vrm": "AB12CDE",
+        "api_status_code": "200",
+        "api_status_message": "OK",
+    }
+
+    with (
+        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.extract_validated_vrms", return_value=["AB12CDE", "CK68ZDD"]),
+        patch(
+            "blueprints.file_processing.call_insurance_api",
+            side_effect=[successful_row, CriticalApiFailure("API unavailable")],
+        ),
+        patch("blueprints.file_processing.write_flag") as write_flag,
+    ):
+        process_client_csv(queue_message(clean_queue_message))
+
+    flag = write_flag.call_args.args[4]
+    assert write_flag.call_args.args[3] == "FAILED"
+    assert flag["total_records_processed"] == 1
+    assert flag["total_successes"] == 1
+    assert flag["total_partial_failures"] == 0
+    assert "API unavailable" in flag["reason"]
+    container_client.delete_blob.assert_not_called()
+    container_client.upload_blob.assert_not_called()
+
+
+def test_malformed_queue_message_is_rejected_without_storage_access():
+    queue_message = Mock()
+    queue_message.get_body.return_value = b"not-json"
+
+    with patch("blueprints.file_processing.BlobServiceClient.from_connection_string") as create_storage:
+        with pytest.raises(ValueError):
+            process_client_csv(queue_message)
+
+    create_storage.assert_not_called()
+
+
+def test_incomplete_queue_message_is_rejected_without_storage_access(queue_message):
+    incomplete_message = {
+        "container": "testing",
+        "scan_result": "No threats found",
+    }
+
+    with (
+        patch("blueprints.file_processing.BlobServiceClient.from_connection_string") as create_storage,
+        patch("blueprints.file_processing.write_flag") as write_flag,
+    ):
+        process_client_csv(queue_message(incomplete_message))
+
+    create_storage.assert_not_called()
+    write_flag.assert_called_once()
+    assert write_flag.call_args.args[3] == "FAILED"
+    assert "Expected file path" in write_flag.call_args.args[4]["reason"]
+
+
+def test_unexpected_storage_failure_is_propagated(
+    queue_message, clean_queue_message
+):
+    storage_error = AzureError("storage service unavailable")
+
+    with patch(
+        "blueprints.file_processing.BlobServiceClient.from_connection_string",
+        side_effect=storage_error,
+    ):
+        with pytest.raises(AzureError, match="storage service unavailable"):
+            process_client_csv(queue_message(clean_queue_message))
