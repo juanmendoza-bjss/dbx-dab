@@ -1,13 +1,12 @@
 """Blueprint for clean CSV queue processing (Function 2)."""
 import json
 import logging
-import os
 from time import monotonic
 
 import azure.functions as func
-from azure.storage.blob import BlobServiceClient
 
 from shared.api_client import CriticalApiFailure, call_insurance_api
+from shared.blob_storage import create_blob_service_client, delete_blob
 from shared.config import (
     QUEUE_NAME,
     STORAGE_CONNECTION_SETTING,
@@ -42,14 +41,41 @@ def process_client_csv(queue_message: func.QueueMessage) -> None:
         container = str(message.get("container") or "")
         client, filename = get_client_and_filename(f"{container}/{blob_name}")
 
-        storage_connection = os.getenv("AzureWebJobsStorage")
-        if not storage_connection:
-            raise RuntimeError("AzureWebJobsStorage is not configured")
-        
-        storage_client = BlobServiceClient.from_connection_string(storage_connection)
+        storage_client = create_blob_service_client()
         container = storage_client.get_container_client(
             str(message.get("container") or STORAGE_CONTAINER_NAME)
         )
+
+        scan_decision = str(message.get("scan_decision") or "CLEAN").upper()
+        if scan_decision != "CLEAN":
+            scan_result = str(message.get("scan_result") or scan_decision)
+            scan_details = message.get("scan_details") or "None"
+            reason = f"Malware scan result: {scan_result}; details: {scan_details}"
+            flag_completed_at = utc_now()
+            flag = metrics(
+                status="FAILED",
+                reason=reason,
+                processed=0,
+                successes=0,
+                partial_failures=0,
+                started=started,
+                completed_at=flag_completed_at,
+            )
+            write_flag(
+                container,
+                client,
+                filename,
+                "FAILED",
+                flag,
+                flag_completed_at,
+            )
+            logging.warning(
+                "Non-clean malware result recorded for %s: %s",
+                blob_name,
+                reason,
+            )
+            return
+
         raw_csv = container.download_blob(blob_name).readall()
         validate_input_csv(raw_csv, filename)
         vrms = extract_validated_vrms(raw_csv)
@@ -117,5 +143,5 @@ def process_client_csv(queue_message: func.QueueMessage) -> None:
         completed_at=flag_completed_at,
     )
     write_flag(container, client, filename, status, flag, flag_completed_at)
-    container.delete_blob(blob_name)
+    delete_blob(container, blob_name)
     logging.info("Insurance API processing completed for %s: %s", blob_name, flag)

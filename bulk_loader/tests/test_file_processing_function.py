@@ -27,7 +27,7 @@ def test_clean_file_creates_output_flag_and_deletes_input(
     }
 
     with (
-        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.create_blob_service_client", return_value=_storage_client(container_client)),
         patch("blueprints.file_processing.validate_input_csv") as validate_csv,
         patch("blueprints.file_processing.extract_validated_vrms", return_value=["AB12CDE"]),
         patch("blueprints.file_processing.call_insurance_api", return_value=api_row) as call_api,
@@ -56,7 +56,7 @@ def test_invalid_csv_writes_failed_flag_and_does_not_call_api(
     container_client.download_blob.return_value.readall.return_value = b"not a valid csv"
 
     with (
-        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.create_blob_service_client", return_value=_storage_client(container_client)),
         patch(
             "blueprints.file_processing.validate_input_csv",
             side_effect=ValueError("Invalid delimiter")
@@ -85,7 +85,7 @@ def test_clean_file_with_record_failure_writes_partial_flag(
     }
 
     with (
-        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.create_blob_service_client", return_value=_storage_client(container_client)),
         patch("blueprints.file_processing.call_insurance_api", return_value=api_row),
         patch("blueprints.file_processing.output_name", return_value="read/client1/result.csv"),
         patch("blueprints.file_processing.write_flag") as write_flag,
@@ -103,7 +103,7 @@ def test_critical_api_failure_writes_failed_flag_without_output(
     container_client.download_blob.return_value.readall.return_value = valid_csv_bytes
 
     with (
-        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.create_blob_service_client", return_value=_storage_client(container_client)),
         patch(
             "blueprints.file_processing.call_insurance_api",
             side_effect=CriticalApiFailure("API unavailable"),
@@ -125,7 +125,7 @@ def test_output_storage_failure_is_propagated(
     container_client.upload_blob.side_effect = AzureError("output storage unavailable")
 
     with (
-        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.create_blob_service_client", return_value=_storage_client(container_client)),
         patch("blueprints.file_processing.call_insurance_api", return_value={
             "vrm": "AB12CDE",
             "api_status_code": "200",
@@ -145,7 +145,7 @@ def test_flag_storage_failure_is_propagated(
     container_client.download_blob.return_value.readall.return_value = valid_csv_bytes
 
     with (
-        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.create_blob_service_client", return_value=_storage_client(container_client)),
         patch("blueprints.file_processing.call_insurance_api", return_value={
             "vrm": "AB12CDE",
             "api_status_code": "200",
@@ -174,7 +174,7 @@ def test_multiple_successful_records_write_success_metrics(
     ]
 
     with (
-        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.create_blob_service_client", return_value=_storage_client(container_client)),
         patch("blueprints.file_processing.extract_validated_vrms", return_value=["AB12CDE", "CK68ZDD"]),
         patch("blueprints.file_processing.call_insurance_api", side_effect=api_rows),
         patch("blueprints.file_processing.write_flag") as write_flag,
@@ -206,7 +206,7 @@ def test_mixed_api_results_write_partial_metrics(
     ]
 
     with (
-        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.create_blob_service_client", return_value=_storage_client(container_client)),
         patch("blueprints.file_processing.extract_validated_vrms", return_value=["AB12CDE", "CK68ZDD"]),
         patch("blueprints.file_processing.call_insurance_api", side_effect=api_rows),
         patch("blueprints.file_processing.write_flag") as write_flag,
@@ -234,7 +234,7 @@ def test_critical_api_failure_after_progress_writes_failed_metrics(
     }
 
     with (
-        patch("blueprints.file_processing.BlobServiceClient.from_connection_string", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.create_blob_service_client", return_value=_storage_client(container_client)),
         patch("blueprints.file_processing.extract_validated_vrms", return_value=["AB12CDE", "CK68ZDD"]),
         patch(
             "blueprints.file_processing.call_insurance_api",
@@ -258,7 +258,7 @@ def test_malformed_queue_message_is_rejected_without_storage_access():
     queue_message = Mock()
     queue_message.get_body.return_value = b"not-json"
 
-    with patch("blueprints.file_processing.BlobServiceClient.from_connection_string") as create_storage:
+    with patch("blueprints.file_processing.create_blob_service_client") as create_storage:
         with pytest.raises(ValueError):
             process_client_csv(queue_message)
 
@@ -272,7 +272,7 @@ def test_incomplete_queue_message_is_rejected_without_storage_access(queue_messa
     }
 
     with (
-        patch("blueprints.file_processing.BlobServiceClient.from_connection_string") as create_storage,
+            patch("blueprints.file_processing.create_blob_service_client") as create_storage,
         patch("blueprints.file_processing.write_flag") as write_flag,
     ):
         process_client_csv(queue_message(incomplete_message))
@@ -289,8 +289,36 @@ def test_unexpected_storage_failure_is_propagated(
     storage_error = AzureError("storage service unavailable")
 
     with patch(
-        "blueprints.file_processing.BlobServiceClient.from_connection_string",
+        "blueprints.file_processing.create_blob_service_client",
         side_effect=storage_error,
     ):
         with pytest.raises(AzureError, match="storage service unavailable"):
             process_client_csv(queue_message(clean_queue_message))
+
+
+def test_non_clean_scan_message_writes_failed_flag_without_blob_or_api_calls(
+    queue_message
+):
+    non_clean_message = {
+        "container": "testing",
+        "blob_name": "inbound/client1/client1_infected_file.csv",
+        "client": "client1",
+        "filename": "client1_infected_file.csv",
+        "scan_result": "Malicious",
+        "scan_decision": "INFECTED",
+        "scan_details": {"malwareNamesFound": ["Test.Malware"]},
+    }
+    container_client = Mock()
+
+    with (
+        patch("blueprints.file_processing.create_blob_service_client", return_value=_storage_client(container_client)),
+        patch("blueprints.file_processing.call_insurance_api") as call_api,
+        patch("blueprints.file_processing.write_flag") as write_flag,
+    ):
+        process_client_csv(queue_message(non_clean_message))
+
+    container_client.download_blob.assert_not_called()
+    call_api.assert_not_called()
+    write_flag.assert_called_once()
+    assert write_flag.call_args.args[3] == "FAILED"
+    assert "Malicious" in write_flag.call_args.args[4]["reason"]

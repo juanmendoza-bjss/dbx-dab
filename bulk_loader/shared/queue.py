@@ -10,8 +10,8 @@ from azure.storage.queue import QueueClient
 from .config import QUEUE_NAME, STORAGE_CONNECTION_SETTING
 from .paths import get_client_and_filename
 
-def queue_message_for_clean_file(parsed_scan: dict[str, object]) -> dict[str, object]:
-    """Build the stable message contract passed to ClientCsvBulkProcessing Function."""
+def queue_message_for_scan_result(parsed_scan: dict[str, object]) -> dict[str, object]:
+    """Build the stable scan-result message for ClientCsvBulkProcessing."""
     blob_uri = str(parsed_scan["blob_uri"])
     blob_path = blob_uri.split(".net/", 1)[-1]
     container, separator, blob_name = blob_path.partition("/")
@@ -26,6 +26,8 @@ def queue_message_for_clean_file(parsed_scan: dict[str, object]) -> dict[str, ob
         "filename": filename,
         "blob_uri": blob_uri,
         "scan_result": parsed_scan["scan_result"],
+        "scan_decision": parsed_scan["decision"],
+        "scan_details": parsed_scan.get("scan_details"),
         "correlation_id": parsed_scan.get("correlation_id"),
         "etag": parsed_scan.get("etag"),
         "scan_finished_time_utc": parsed_scan.get("scan_finished_time_utc"),
