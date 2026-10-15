@@ -2,12 +2,12 @@
 
 import json
 import logging
-import os
 
 from azure.core.exceptions import AzureError
 from azure.storage.queue import QueueClient
 
-from .config import QUEUE_NAME, STORAGE_CONNECTION_SETTING
+from .config import QUEUE_ACCOUNT_URL, QUEUE_NAME
+from .credentials import create_storage_credential
 from .paths import get_client_and_filename
 
 def queue_message_for_scan_result(parsed_scan: dict[str, object]) -> dict[str, object]:
@@ -34,18 +34,21 @@ def queue_message_for_scan_result(parsed_scan: dict[str, object]) -> dict[str, o
     }
 
 
-def enqueue_clean_file(message: dict[str, object]) -> None:
-    """Send a clean-file message to the dedicated bulk-loader queue."""
-    connection_string = os.getenv(STORAGE_CONNECTION_SETTING)
-    if not connection_string:
-        raise RuntimeError(
-            f"Queue connection setting {STORAGE_CONNECTION_SETTING!r} is not configured"
-        )
+def create_queue_client() -> QueueClient:
+    """Create an Azure Queue Storage client on demand."""
+    if not QUEUE_ACCOUNT_URL:
+        raise RuntimeError("BULK_QUEUE_ACCOUNT_URL is not configured")
 
-    queue = QueueClient.from_connection_string(
-        conn_str=connection_string,
+    return QueueClient(
+        account_url=QUEUE_ACCOUNT_URL,
         queue_name=QUEUE_NAME,
+        credential=create_storage_credential(),
     )
+
+
+def enqueue_clean_file(message: dict[str, object]) -> None:
+    """Send a scan-result message to the dedicated bulk-loader queue."""
+    queue = create_queue_client()
     try:
         queue.send_message(json.dumps(message))
         logging.info(

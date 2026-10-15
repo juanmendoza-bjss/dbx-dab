@@ -3,9 +3,9 @@
 import logging
 
 from azure.storage.blob import BlobServiceClient
-from azure.identity import DefaultAzureCredential
 
 from .config import STORAGE_ACCOUNT_URL
+from .credentials import create_storage_credential
 
 
 def create_blob_service_client() -> BlobServiceClient:
@@ -14,7 +14,7 @@ def create_blob_service_client() -> BlobServiceClient:
         raise RuntimeError("BULK_STORAGE_ACCOUNT_URL is not configured")
     return BlobServiceClient(
         account_url=STORAGE_ACCOUNT_URL,
-        credential=DefaultAzureCredential(),
+        credential=create_storage_credential(),
     )
 
 
