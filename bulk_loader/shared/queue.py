@@ -8,22 +8,18 @@ from azure.storage.queue import QueueClient
 
 from .config import QUEUE_ACCOUNT_URL, QUEUE_NAME
 from .credentials import create_storage_credential
-from .paths import get_client_and_filename
+from .paths import get_blob_details_from_uri
 
 def queue_message_for_scan_result(parsed_scan: dict[str, object]) -> dict[str, object]:
     """Build the stable scan-result message for ClientCsvBulkProcessing."""
     blob_uri = str(parsed_scan["blob_uri"])
-    blob_path = blob_uri.split(".net/", 1)[-1]
-    container, separator, blob_name = blob_path.partition("/")
-    if not separator or not container or not blob_name:
-        raise ValueError("Malware event contains an invalid blob URI")
-
-    client, filename = get_client_and_filename(f"{container}/{blob_name}")
+    details = get_blob_details_from_uri(blob_uri)
     return {
-        "container": container,
-        "blob_name": blob_name,
-        "client": client,
-        "filename": filename,
+        "storage_account": details["storage_account"],
+        "container": details["container"],
+        "blob_name": details["blob_name"],
+        "client": details["client"],
+        "filename": details["filename"],
         "blob_uri": blob_uri,
         "scan_result": parsed_scan["scan_result"],
         "scan_decision": parsed_scan["decision"],

@@ -31,7 +31,7 @@ def test_clean_file_creates_output_flag_and_deletes_input(
         patch("blueprints.file_processing.validate_input_csv") as validate_csv,
         patch("blueprints.file_processing.extract_validated_vrms", return_value=["AB12CDE"]),
         patch("blueprints.file_processing.call_insurance_api", return_value=api_row) as call_api,
-        patch("blueprints.file_processing.output_name", return_value="read/client1/result.csv"),
+        patch("blueprints.file_processing.output_name", return_value="outbound/result.csv"),
         patch("blueprints.file_processing.write_flag") as write_flag,
     ):
         process_client_csv(queue_message(clean_queue_message))
@@ -39,13 +39,13 @@ def test_clean_file_creates_output_flag_and_deletes_input(
     validate_csv.assert_called_once_with(valid_csv_bytes, "client1_valid_file.csv")
     call_api.assert_called_once_with("AB12CDE")
     container_client.upload_blob.assert_any_call(
-        name="read/client1/result.csv",
+        name="outbound/result.csv",
         data=ANY,
         overwrite=True,
     )
     write_flag.assert_called_once()
     container_client.delete_blob.assert_called_once_with(
-        "inbound/client1/client1_valid_file.csv"
+        "inbound/client1_valid_file.csv"
     )
 
 
@@ -87,7 +87,7 @@ def test_clean_file_with_record_failure_writes_partial_flag(
     with (
         patch("blueprints.file_processing.create_blob_service_client", return_value=_storage_client(container_client)),
         patch("blueprints.file_processing.call_insurance_api", return_value=api_row),
-        patch("blueprints.file_processing.output_name", return_value="read/client1/result.csv"),
+        patch("blueprints.file_processing.output_name", return_value="outbound/result.csv"),
         patch("blueprints.file_processing.write_flag") as write_flag,
     ):
         process_client_csv(queue_message(clean_queue_message))
@@ -267,7 +267,7 @@ def test_malformed_queue_message_is_rejected_without_storage_access():
 
 def test_incomplete_queue_message_is_rejected_without_storage_access(queue_message):
     incomplete_message = {
-        "container": "testing",
+        "container": "client1",
         "scan_result": "No threats found",
     }
 
@@ -275,12 +275,11 @@ def test_incomplete_queue_message_is_rejected_without_storage_access(queue_messa
             patch("blueprints.file_processing.create_blob_service_client") as create_storage,
         patch("blueprints.file_processing.write_flag") as write_flag,
     ):
-        process_client_csv(queue_message(incomplete_message))
+        with pytest.raises(ValueError, match="missing container, blob_name, or filename"):
+            process_client_csv(queue_message(incomplete_message))
 
     create_storage.assert_not_called()
-    write_flag.assert_called_once()
-    assert write_flag.call_args.args[3] == "FAILED"
-    assert "Expected file path" in write_flag.call_args.args[4]["reason"]
+    write_flag.assert_not_called()
 
 
 def test_unexpected_storage_failure_is_propagated(
@@ -301,7 +300,7 @@ def test_non_clean_scan_message_writes_failed_flag_without_blob_or_api_calls(
 ):
     non_clean_message = {
         "container": "testing",
-        "blob_name": "inbound/client1/client1_infected_file.csv",
+        "blob_name": "inbound/client1_infected_file.csv",
         "client": "client1",
         "filename": "client1_infected_file.csv",
         "scan_result": "Malicious",

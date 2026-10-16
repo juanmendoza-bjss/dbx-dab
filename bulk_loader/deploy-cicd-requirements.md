@@ -74,7 +74,6 @@ repository.
 ```text
 APP_NAME
 RESOURCE_GROUP
-BULK_STORAGE_CONTAINER
 BULK_LANDING_DIRECTORY
 BULK_READ_DIRECTORY
 BULK_QUEUE_NAME
@@ -90,9 +89,8 @@ For the development environment, the values are expected to be equivalent to:
 ```text
 APP_NAME=tpi-dev-fun-insurancecheck-bulk
 RESOURCE_GROUP=mib-dev-uks-tpis-rg
-BULK_STORAGE_CONTAINER=testing
-BULK_LANDING_DIRECTORY=landing
-BULK_READ_DIRECTORY=read
+BULK_LANDING_DIRECTORY=inbound
+BULK_READ_DIRECTORY=outbound
 BULK_QUEUE_NAME=tpi-dev-bulk-loader-que
 BULK_QUEUE_STORAGE_CONNECTION_SETTING=AzureWebJobsStorage
 BULK_STORAGE_ACCOUNT_URL=https://tpidevsa.blob.core.windows.net
@@ -101,6 +99,10 @@ INSURANCE_API_TIMEOUT_SECONDS=30
 ```
 
 The actual `INSURANCE_API_URL` must be supplied securely for each environment.
+
+Each client has its own Blob Storage container. The client container is
+derived from the malware-scan Blob URI, so no global storage-container setting
+is required.
 
 ## Storage configuration
 
@@ -155,9 +157,8 @@ The script itself then:
 ```bash
 export APP_NAME="tpi-dev-fun-insurancecheck-bulk"
 export RESOURCE_GROUP="mib-dev-uks-tpis-rg"
-export BULK_STORAGE_CONTAINER="testing"
-export BULK_LANDING_DIRECTORY="landing"
-export BULK_READ_DIRECTORY="read"
+export BULK_LANDING_DIRECTORY="inbound"
+export BULK_READ_DIRECTORY="outbound"
 export BULK_QUEUE_NAME="tpi-dev-bulk-loader-que"
 export BULK_QUEUE_STORAGE_CONNECTION_SETTING="AzureWebJobsStorage"
 export BULK_STORAGE_ACCOUNT_URL="https://tpidevsa.blob.core.windows.net"

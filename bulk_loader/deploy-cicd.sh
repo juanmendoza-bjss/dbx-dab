@@ -13,7 +13,6 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 APP_NAME="${APP_NAME:?APP_NAME must be supplied by the pipeline}"
 RESOURCE_GROUP="${RESOURCE_GROUP:?RESOURCE_GROUP must be supplied by the pipeline}"
 
-: "${BULK_STORAGE_CONTAINER:?BULK_STORAGE_CONTAINER must be supplied}"
 : "${BULK_LANDING_DIRECTORY:?BULK_LANDING_DIRECTORY must be supplied}"
 : "${BULK_READ_DIRECTORY:?BULK_READ_DIRECTORY must be supplied}"
 : "${BULK_QUEUE_NAME:?BULK_QUEUE_NAME must be supplied}"
@@ -74,7 +73,6 @@ python3 -m py_compile \
 # still uses the connection-setting name supplied above, and the setting may
 # already be managed securely by the Function App or deployment platform.
 APP_SETTINGS=(
-  "BULK_STORAGE_CONTAINER=$BULK_STORAGE_CONTAINER"
   "BULK_LANDING_DIRECTORY=$BULK_LANDING_DIRECTORY"
   "BULK_READ_DIRECTORY=$BULK_READ_DIRECTORY"
   "BULK_QUEUE_NAME=$BULK_QUEUE_NAME"

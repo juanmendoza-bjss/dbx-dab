@@ -48,7 +48,7 @@ def write_flag(
 
     stem = PurePosixPath(filename).stem
     flag_name = (
-        f"{READ_DIRECTORY}/{client}/{stem}_{suffix}_"
+        f"{READ_DIRECTORY}/{stem}_{suffix}_"
         f"{utc_timestamp(completed_at)}.flg"
     )
     container.upload_blob(

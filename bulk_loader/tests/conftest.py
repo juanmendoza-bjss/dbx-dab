@@ -15,9 +15,8 @@ if str(PROJECT_ROOT) not in sys.path:
 
 # Keep unit tests independent from a developer's local.settings.json. These
 # values describe the test storage layout; Azure is never contacted.
-os.environ.setdefault("BULK_STORAGE_CONTAINER", "testing")
 os.environ.setdefault("BULK_LANDING_DIRECTORY", "inbound")
-os.environ.setdefault("BULK_READ_DIRECTORY", "read")
+os.environ.setdefault("BULK_READ_DIRECTORY", "outbound")
 os.environ.setdefault("BULK_QUEUE_NAME", "test-bulk-loader-queue")
 os.environ.setdefault("AzureWebJobsStorage", "UseDevelopmentStorage=true")
 
@@ -29,7 +28,7 @@ def clean_scan_data() -> dict[str, object]:
         "correlationId": "clean-correlation-id",
         "blobUri": (
             "https://tpidevsa.blob.core.windows.net/"
-            "testing/inbound/client1/client1_valid_file.csv"
+            "client1/inbound/client1_valid_file.csv"
         ),
         "eTag": "clean-etag",
         "scanFinishedTimeUtc": "2026-10-13T10:00:00Z",
@@ -45,7 +44,7 @@ def malicious_scan_data() -> dict[str, object]:
         "correlationId": "malicious-correlation-id",
         "blobUri": (
             "https://tpidevsa.blob.core.windows.net/"
-            "testing/inbound/client1/client1_infected_file.csv"
+            "client1/inbound/client1_infected_file.csv"
         ),
         "eTag": "malicious-etag",
         "scanFinishedTimeUtc": "2026-10-13T10:01:00Z",
@@ -64,7 +63,7 @@ def not_scanned_data() -> dict[str, object]:
         "correlationId": "not-scanned-correlation-id",
         "blobUri": (
             "https://tpidevsa.blob.core.windows.net/"
-            "testing/inbound/client1/client1_unscanned_file.csv"
+            "client1/inbound/client1_unscanned_file.csv"
         ),
         "eTag": "not-scanned-etag",
         "scanFinishedTimeUtc": "2026-10-13T10:02:00Z",
@@ -82,7 +81,7 @@ def error_scan_data() -> dict[str, object]:
         "correlationId": "error-correlation-id",
         "blobUri": (
             "https://tpidevsa.blob.core.windows.net/"
-            "testing/inbound/client1/client1_error_file.csv"
+            "client1/inbound/client1_error_file.csv"
         ),
         "eTag": "error-etag",
         "scanFinishedTimeUtc": "2026-10-13T10:03:00Z",
@@ -95,13 +94,13 @@ def error_scan_data() -> dict[str, object]:
 def clean_queue_message() -> dict[str, object]:
     """Queue message consumed by the clean-file processing function."""
     return {
-        "container": "testing",
-        "blob_name": "inbound/client1/client1_valid_file.csv",
+        "container": "client1",
+        "blob_name": "inbound/client1_valid_file.csv",
         "client": "client1",
         "filename": "client1_valid_file.csv",
         "blob_uri": (
             "https://tpidevsa.blob.core.windows.net/"
-            "testing/inbound/client1/client1_valid_file.csv"
+            "client1/inbound/client1_valid_file.csv"
         ),
         "scan_result": "No threats found",
         "scan_decision": "CLEAN",

@@ -26,15 +26,13 @@ set -a
 source "$ENV_FILE"
 set +a
 
-BULK_STORAGE_CONTAINER="${BULK_STORAGE_CONTAINER:-${CONTAINER_NAME:-}}"
 BULK_LANDING_DIRECTORY="${BULK_LANDING_DIRECTORY:-${LANDING_DIRECTORY:-}}"
 BULK_READ_DIRECTORY="${BULK_READ_DIRECTORY:-${READ_DIRECTORY:-}}"
 
 # Environment-specific application settings must be supplied by the caller.
 # Example:
-#   BULK_STORAGE_CONTAINER=testing \
-#   BULK_LANDING_DIRECTORY=landing \
-#   BULK_READ_DIRECTORY=read \
+#   BULK_LANDING_DIRECTORY=inbound \
+#   BULK_READ_DIRECTORY=outbound \
 #   BULK_QUEUE_NAME=tpi-dev-bulk-loader-que \
 #   BULK_QUEUE_STORAGE_CONNECTION_SETTING=AzureWebJobsStorage \
 #   BULK_STORAGE_ACCOUNT_URL=https://<storage-account>.blob.core.windows.net \
@@ -43,13 +41,12 @@ BULK_READ_DIRECTORY="${BULK_READ_DIRECTORY:-${READ_DIRECTORY:-}}"
 #   INSURANCE_API_TIMEOUT_SECONDS=30 \
 #   ./deploy.sh
 # These values can instead be placed in .env. The existing legacy names
-# CONTAINER_NAME, LANDING_DIRECTORY, and READ_DIRECTORY are also supported.
+# LANDING_DIRECTORY and READ_DIRECTORY are also supported.
 #
 # AZURE_WEBJOBS_STORAGE is optional here because the existing Azure setting
 # can be retained without exposing its secret in the shell. If supplied, it
 # replaces the Function App's AzureWebJobsStorage setting.
 REQUIRED_SETTINGS=(
-  BULK_STORAGE_CONTAINER
   BULK_LANDING_DIRECTORY
   BULK_READ_DIRECTORY
   BULK_QUEUE_NAME
@@ -101,7 +98,6 @@ python3 -m py_compile "$PROJECT_DIR/function_app.py"
 echo "Configuring Function App settings..."
 
 APP_SETTINGS=(
-  "BULK_STORAGE_CONTAINER=$BULK_STORAGE_CONTAINER"
   "BULK_LANDING_DIRECTORY=$BULK_LANDING_DIRECTORY"
   "BULK_READ_DIRECTORY=$BULK_READ_DIRECTORY"
   "BULK_QUEUE_NAME=$BULK_QUEUE_NAME"

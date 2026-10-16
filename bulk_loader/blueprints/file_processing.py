@@ -10,12 +10,11 @@ from shared.blob_storage import create_blob_service_client, delete_blob
 from shared.config import (
     QUEUE_NAME,
     STORAGE_CONNECTION_SETTING,
-    STORAGE_CONTAINER_NAME,
 )
 from shared.csv_validation import extract_validated_vrms, validate_input_csv
 from shared.flags import metrics, write_flag
 from shared.output_csv import build_output_csv, output_name
-from shared.paths import get_client_and_filename
+from shared.paths import get_blob_details_from_uri
 from shared.timestamps import utc_now
 
 
@@ -38,13 +37,21 @@ def process_client_csv(queue_message: func.QueueMessage) -> None:
         if not isinstance(message, dict):
             raise ValueError("Queue message must contain a JSON object")
         blob_name = str(message.get("blob_name") or "")
-        container = str(message.get("container") or "")
-        client, filename = get_client_and_filename(f"{container}/{blob_name}")
+        container_name = str(message.get("container") or "")
+        client = container_name
+        filename = str(message.get("filename") or "")
+        blob_uri = str(message.get("blob_uri") or "")
+        if blob_uri:
+            details = get_blob_details_from_uri(blob_uri)
+            if details["container"] != container_name or details["blob_name"] != blob_name:
+                raise ValueError("Queue message path fields do not match blob_uri")
+            client = details["client"]
+            filename = details["filename"]
+        if not container_name or not blob_name or not filename:
+            raise ValueError("Queue message is missing container, blob_name, or filename")
 
         storage_client = create_blob_service_client()
-        container = storage_client.get_container_client(
-            str(message.get("container") or STORAGE_CONTAINER_NAME)
-        )
+        container = storage_client.get_container_client(container_name)
 
         scan_decision = str(message.get("scan_decision") or "CLEAN").upper()
         if scan_decision != "CLEAN":
@@ -130,7 +137,7 @@ def process_client_csv(queue_message: func.QueueMessage) -> None:
 
     status = "SUCCESS" if partial_failures == 0 else "PARTIAL"
     reason = "None" if status == "SUCCESS" else "One or more records failed validation or API processing"
-    result_blob_name = output_name(client, filename, utc_now())
+    result_blob_name = output_name(filename, utc_now())
     container.upload_blob(name=result_blob_name, data=build_output_csv(api_rows), overwrite=True)
     flag_completed_at = utc_now()
     flag = metrics(

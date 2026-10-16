@@ -7,11 +7,11 @@ from .timestamps import utc_timestamp
 from .config import BASE_OUTPUT_FIELDS, PAYLOAD_OUTPUT_FIELDS, READ_DIRECTORY
 
 
-def output_name(client: str, filename: str, completed_at: datetime) -> str:
+def output_name(filename: str, completed_at: datetime) -> str:
     source = PurePosixPath(filename)
     stem = source.stem
     stamp = utc_timestamp(completed_at)
-    output = f"{READ_DIRECTORY}/{client}/{stem}_{stamp}.csv"
+    output = f"{READ_DIRECTORY}/{stem}_{stamp}.csv"
     return output
 
 
