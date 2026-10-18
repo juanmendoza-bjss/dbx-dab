@@ -31,6 +31,7 @@ def process_client_csv(queue_message: func.QueueMessage) -> None:
     blob_name = ""
     client = "unknown"
     filename = "unknown.csv"
+    container = None
 
     try:
         message = json.loads(queue_message.get_body().decode("utf-8"))
@@ -89,7 +90,7 @@ def process_client_csv(queue_message: func.QueueMessage) -> None:
         record_count = len(vrms)
     except (ValueError, UnicodeError, json.JSONDecodeError) as exc:
         logging.error("Queue message or CSV validation failed: %s", exc)
-        if "container" not in locals():
+        if container is None:
             logging.error("Unable to write a failure flag because storage was not initialised")
             raise
         flag_completed_at = utc_now()
