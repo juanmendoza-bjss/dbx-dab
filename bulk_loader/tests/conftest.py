@@ -94,11 +94,12 @@ def error_scan_data() -> dict[str, object]:
 def clean_queue_message() -> dict[str, object]:
     """Queue message consumed by the clean-file processing function."""
     return {
-        "container": "client1",
-        "blob_name": "inbound/client1_valid_file.csv",
-        "client": "client1",
+        "source_container": "client1",
+        "source_blob_name": "inbound/client1_valid_file.csv",
+        "processing_container": "readytoprocess",
+        "processing_blob_name": "client1/client1_valid_file.csv",
         "filename": "client1_valid_file.csv",
-        "blob_uri": (
+        "source_blob_uri": (
             "https://tpidevsa.blob.core.windows.net/"
             "client1/inbound/client1_valid_file.csv"
         ),

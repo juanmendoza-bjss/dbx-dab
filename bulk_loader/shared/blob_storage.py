@@ -23,6 +23,26 @@ def delete_blob(container_client, blob_name: str) -> None:
     container_client.delete_blob(blob_name)
 
 
+def copy_blob(
+    source_container,
+    source_blob_name: str,
+    destination_container,
+    destination_blob_name: str,
+) -> None:
+    """Start a server-side copy between Blob Storage containers."""
+    source_blob = source_container.get_blob_client(source_blob_name)
+    destination_blob = destination_container.get_blob_client(
+        destination_blob_name
+    )
+    destination_blob.start_copy_from_url(source_blob.url)
+
+
+def blob_exists(container_client, blob_name: str) -> bool:
+    """Return whether a blob exists in a container."""
+    blob_client = container_client.get_blob_client(blob_name)
+    return bool(blob_client.exists())
+
+
 def delete_input_blob(message: dict[str, object]) -> None:
     """Delete an input blob identified by a queue message."""
     storage_client = create_blob_service_client()

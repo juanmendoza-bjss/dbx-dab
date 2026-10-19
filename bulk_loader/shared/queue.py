@@ -6,21 +6,32 @@ import logging
 from azure.core.exceptions import AzureError
 from azure.storage.queue import QueueClient
 
-from .config import QUEUE_ACCOUNT_URL, QUEUE_NAME
+from .config import (
+    QUEUE_ACCOUNT_URL,
+    QUEUE_NAME,
+    READY_TO_PROCESS_CONTAINER,
+)
 from .credentials import create_storage_credential
 from .paths import get_blob_details_from_uri
 
 def queue_message_for_scan_result(parsed_scan: dict[str, object]) -> dict[str, object]:
-    """Build the stable scan-result message for ClientCsvBulkProcessing."""
+    """Build the queue message for source and ready-to-process locations."""
     blob_uri = str(parsed_scan["blob_uri"])
     details = get_blob_details_from_uri(blob_uri)
+
+    source_container = details["container"]
+    source_blob_name = details["blob_name"]
+    client = details["client"]
+    filename = details["filename"]
+    processing_blob_name = f"{client}/{filename}"
+
     return {
-        "storage_account": details["storage_account"],
-        "container": details["container"],
-        "blob_name": details["blob_name"],
-        "client": details["client"],
-        "filename": details["filename"],
-        "blob_uri": blob_uri,
+        "source_container": source_container,
+        "source_blob_name": source_blob_name,
+        "processing_container": READY_TO_PROCESS_CONTAINER,
+        "processing_blob_name": processing_blob_name,
+        "filename": filename,
+        "source_blob_uri": blob_uri,
         "scan_result": parsed_scan["scan_result"],
         "scan_decision": parsed_scan["decision"],
         "scan_details": parsed_scan.get("scan_details"),
@@ -42,15 +53,15 @@ def create_queue_client() -> QueueClient:
     )
 
 
-def enqueue_clean_file(message: dict[str, object]) -> None:
+def enqueue_scan_result(message: dict[str, object]) -> None:
     """Send a scan-result message to the dedicated bulk-loader queue."""
     queue = create_queue_client()
     try:
         queue.send_message(json.dumps(message))
         logging.info(
-            "Queue message sent successfully: queue=%s blob_name=%s",
+            "Queue message sent successfully: queue=%s source_blob_name=%s",
             QUEUE_NAME,
-            message.get("blob_name"),
+            message.get("source_blob_name"),
         )
     except AzureError:
         logging.exception(

@@ -28,33 +28,55 @@ bp = func.Blueprint()
 )
 def process_client_csv(queue_message: func.QueueMessage) -> None:
     started = monotonic()
-    blob_name = ""
-    client = "unknown"
+    source_blob_name = ""
+    source_client = "unknown"
     filename = "unknown.csv"
-    container = None
+    source_container = None
 
     try:
         message = json.loads(queue_message.get_body().decode("utf-8"))
         if not isinstance(message, dict):
             raise ValueError("Queue message must contain a JSON object")
-        blob_name = str(message.get("blob_name") or "")
-        container_name = str(message.get("container") or "")
-        client = container_name
+        source_blob_name = str(message.get("source_blob_name") or "")
+        source_container_name = str(message.get("source_container") or "")
+        processing_container_name = str(message.get("processing_container") or "")
+        processing_blob_name = str(message.get("processing_blob_name") or "")
+        source_client = source_container_name
         filename = str(message.get("filename") or "")
-        blob_uri = str(message.get("blob_uri") or "")
-        if blob_uri:
-            details = get_blob_details_from_uri(blob_uri)
-            if details["container"] != container_name or details["blob_name"] != blob_name:
-                raise ValueError("Queue message path fields do not match blob_uri")
-            client = details["client"]
-            filename = details["filename"]
-        if not container_name or not blob_name or not filename:
-            raise ValueError("Queue message is missing container, blob_name, or filename")
+        source_blob_uri = str(message.get("source_blob_uri") or "")
+        if not source_blob_uri:
+            raise ValueError("Queue message is missing source_blob_uri")
+        details = get_blob_details_from_uri(source_blob_uri)
+        if (
+            details["container"] != source_container_name
+            or details["blob_name"] != source_blob_name
+        ):
+            raise ValueError(
+                "Queue message path fields do not match source_blob_uri"
+            )
+        source_client = details["client"]
+        filename = details["filename"]
+        if not source_container_name or not source_blob_name or not filename:
+            raise ValueError(
+                "Queue message is missing source container, source blob name, or filename"
+            )
+        if not processing_container_name or not processing_blob_name:
+            raise ValueError(
+                "Queue message is missing processing container or processing blob name"
+            )
+        scan_decision_value = message.get("scan_decision")
+        if not isinstance(scan_decision_value, str) or not scan_decision_value.strip():
+            raise ValueError("Queue message is missing scan_decision")
+        scan_decision = scan_decision_value.upper()
 
         storage_client = create_blob_service_client()
-        container = storage_client.get_container_client(container_name)
+        source_container = storage_client.get_container_client(
+            source_container_name
+        )
+        processing_container = storage_client.get_container_client(
+            processing_container_name
+        )
 
-        scan_decision = str(message.get("scan_decision") or "CLEAN").upper()
         if scan_decision != "CLEAN":
             scan_result = str(message.get("scan_result") or scan_decision)
             scan_details = message.get("scan_details") or "None"
@@ -70,8 +92,8 @@ def process_client_csv(queue_message: func.QueueMessage) -> None:
                 completed_at=flag_completed_at,
             )
             write_flag(
-                container,
-                client,
+                source_container,
+                source_client,
                 filename,
                 "FAILED",
                 flag,
@@ -79,18 +101,18 @@ def process_client_csv(queue_message: func.QueueMessage) -> None:
             )
             logging.warning(
                 "Non-clean malware result recorded for %s: %s",
-                blob_name,
+                source_blob_name,
                 reason,
             )
             return
 
-        raw_csv = container.download_blob(blob_name).readall()
+        raw_csv = processing_container.download_blob(processing_blob_name).readall()
         validate_input_csv(raw_csv, filename)
         vrms = extract_validated_vrms(raw_csv)
         record_count = len(vrms)
     except (ValueError, UnicodeError, json.JSONDecodeError) as exc:
         logging.error("Queue message or CSV validation failed: %s", exc)
-        if container is None:
+        if source_container is None:
             logging.error("Unable to write a failure flag because storage was not initialised")
             raise
         flag_completed_at = utc_now()
@@ -103,11 +125,20 @@ def process_client_csv(queue_message: func.QueueMessage) -> None:
             started=started,
             completed_at=flag_completed_at
         )
-        write_flag(container, client, filename, "FAILED", flag, flag_completed_at)
-        logging.warning("CSV validation failed for %s: %s", blob_name, exc)
+        write_flag(
+            source_container,
+            source_client,
+            filename,
+            "FAILED",
+            flag,
+            flag_completed_at,
+        )
+        logging.warning("CSV validation failed for %s: %s", source_blob_name, exc)
         return
     except Exception:
-        logging.exception("Unable to retrieve or validate queued file %s", blob_name)
+        logging.exception(
+            "Unable to retrieve or validate queued file %s", source_blob_name
+        )
         raise
 
     api_rows: list[dict[str, str]] = []
@@ -132,14 +163,25 @@ def process_client_csv(queue_message: func.QueueMessage) -> None:
             started=started,
             completed_at=flag_completed_at,
         )
-        write_flag(container, client, filename, "FAILED", flag, flag_completed_at)
-        logging.error("Critical API failure for %s: %s", blob_name, exc)
+        write_flag(
+            source_container,
+            source_client,
+            filename,
+            "FAILED",
+            flag,
+            flag_completed_at,
+        )
+        logging.error("Critical API failure for %s: %s", source_blob_name, exc)
         return
 
     status = "SUCCESS" if partial_failures == 0 else "PARTIAL"
     reason = "None" if status == "SUCCESS" else "One or more records failed validation or API processing"
     result_blob_name = output_name(filename, utc_now())
-    container.upload_blob(name=result_blob_name, data=build_output_csv(api_rows), overwrite=True)
+    source_container.upload_blob(
+        name=result_blob_name,
+        data=build_output_csv(api_rows),
+        overwrite=True,
+    )
     flag_completed_at = utc_now()
     flag = metrics(
         status=status,
@@ -150,6 +192,15 @@ def process_client_csv(queue_message: func.QueueMessage) -> None:
         started=started,
         completed_at=flag_completed_at,
     )
-    write_flag(container, client, filename, status, flag, flag_completed_at)
-    delete_blob(container, blob_name)
-    logging.info("Insurance API processing completed for %s: %s", blob_name, flag)
+    write_flag(
+        source_container,
+        source_client,
+        filename,
+        status,
+        flag,
+        flag_completed_at,
+    )
+    delete_blob(processing_container, processing_blob_name)
+    logging.info(
+        "Insurance API processing completed for %s: %s", source_blob_name, flag
+    )
