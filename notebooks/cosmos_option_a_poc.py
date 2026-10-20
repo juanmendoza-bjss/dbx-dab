@@ -10,8 +10,6 @@ from typing import Any
 
 from uuid import uuid4
 
-from pyspark import dbutils
-
 from insurance_etl.audit.store import UnityCatalogUploadAuditStore
 from insurance_etl.config.settings import RuntimeSettings
 from insurance_etl.extraction.incremental import IncrementalExtractor
@@ -195,16 +193,14 @@ async def _upsert_documents(
 # Stream rows to the driver instead of collecting the complete DataFrame.
 run_id = str(uuid4())
 try:
-    metrics = asyncio.run(
-        _upsert_documents(
-            documents.toLocalIterator(prefetchPartitions=False),
-            credential=settings.cosmos.credential,
-            endpoint=settings.cosmos.endpoint,
-            database_name=settings.cosmos.database,
-            container_name=settings.cosmos.container,
-            batch_size=_positive_int("poc_batch_size", 500),
-            max_concurrency=_positive_int("poc_max_concurrency", 16),
-        )
+    metrics = await _upsert_documents(
+        documents.toLocalIterator(prefetchPartitions=False),
+        credential=settings.cosmos.credential,
+        endpoint=settings.cosmos.endpoint,
+        database_name=settings.cosmos.database,
+        container_name=settings.cosmos.container,
+        batch_size=_positive_int("poc_batch_size", 500),
+        max_concurrency=_positive_int("poc_max_concurrency", 16),
     )
 except Exception as exc:
     failure_metrics = UploadMetrics(
