@@ -2,7 +2,8 @@ bundle:
   name: insurance-data-publisher
 
 include:
-  - resources/*.yml
+  - resources/serverless_delta_poc.job.yml
+  - resources/serverless_lane1.job.yml
   - resources/targets/*.yml
 
 artifacts:
@@ -68,6 +69,8 @@ variables:
     description: Cosmos DB container name.
   cosmos_secret_scope:
     description: Databricks secret scope containing the Cosmos key.
+  cosmos_key_secret:
+    description: Databricks secret key containing the Cosmos credential.
   cosmos_write_partitions:
     default: 16
   cosmos_max_concurrency:
@@ -76,6 +79,12 @@ variables:
     default: 64
   cosmos_retry_total:
     default: 9
+  cosmos_service_credential_name:
+    description: Databricks service credential used by the driver-side Cosmos POC.
+  poc_batch_size:
+    default: 500
+  poc_max_concurrency:
+    default: 16
 
 workspace:
   root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

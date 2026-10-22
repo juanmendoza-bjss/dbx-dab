@@ -19,10 +19,17 @@ from insurance_etl.shared.models import UploadMetrics
 from insurance_etl.watermark.store import UnityCatalogWatermarkStore
 
 logging.basicConfig(level=logging.INFO)
+logging.getLogger(
+    "azure.cosmos._cosmos_http_logging_policy"
+).setLevel(logging.WARNING)
+
+logging.getLogger(
+    "azure.core.pipeline.policies.http_logging_policy"
+).setLevel(logging.WARNING)
 LOGGER = logging.getLogger("cosmos_option_a_poc")
 
 # COMMAND ----------
-# Runtime parameters. The Lane 1 SQL query is loaded from the installed wheel.
+# Runtime parameters. The Delta Ingestion SQL query is loaded from the installed wheel.
 WIDGETS = (
     "pipeline_name", "source_catalog", "source_schema", "combined_source_schema",
     "personal_vehicle_table", "fleet_vehicle_table", "policy_table",
@@ -72,7 +79,7 @@ if latest_watermark is None:
     )
 
 # COMMAND ----------
-# Use the wheel's packaged Lane 1 SQL and standard extractor.
+# Use the wheel's packaged Delta Ingestion SQL and standard extractor.
 candidates = IncrementalExtractor(spark, settings.source).extract(latest_watermark)
 LOGGER.info("Candidate schema: %s", candidates.schema.simpleString())
 
@@ -112,7 +119,6 @@ async def _upsert_documents(
             async with semaphore:
                 await container.upsert_item(
                     document,
-                    partition_key=document.get("vrm"),
                     response_hook=response_hook,
                 )
             return True, charge, None
@@ -209,7 +215,7 @@ except Exception as exc:
     audit_store.record(
         run_id=run_id,
         pipeline_name=settings.pipeline_name,
-        lane="lane1",
+        lane="hourly ingestion poc",
         status="FAILED",
         source_watermark=latest_watermark,
         metrics=failure_metrics,
@@ -230,7 +236,7 @@ if metrics["failed"]:
     audit_store.record(
         run_id=run_id,
         pipeline_name=settings.pipeline_name,
-        lane="lane1",
+        lane="hourly ingestion poc",
         status="FAILED",
         source_watermark=latest_watermark,
         metrics=upload_metrics,
@@ -258,7 +264,7 @@ else:
 audit_store.record(
     run_id=run_id,
     pipeline_name=settings.pipeline_name,
-    lane="lane1",
+    lane="hourly ingestion poc",
     status=audit_status,
     source_watermark=latest_watermark,
     metrics=upload_metrics,

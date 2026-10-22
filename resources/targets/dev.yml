@@ -14,6 +14,9 @@ targets:
       cosmos_database: tpi-service-db
       cosmos_container: tpi-latest-vehicle-policies
       cosmos_secret_scope: tpi-dev-cosmos
+      cosmos_service_credential_name: mib-dev-cgi-svc-unity-catalog-access-connector-creds
+      poc_batch_size: 500
+      poc_max_concurrency: 16
 
       # Conservative smoke-test settings
       cosmos_write_partitions: 4
