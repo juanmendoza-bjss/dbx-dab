@@ -133,9 +133,9 @@ class RuntimeSettings:
                 credential=cosmos_credential,
                 database=_required(values, "cosmos_database"),
                 container=_required(values, "cosmos_container"),
-                write_partitions=_positive_int(values, "cosmos_write_partitions", 64),
-                max_concurrency=_positive_int(values, "cosmos_max_concurrency", 32),
-                operation_buffer=_positive_int(values, "cosmos_operation_buffer", 128),
+                write_partitions=_positive_int(values, "cosmos_write_partitions", 16),
+                max_concurrency=_positive_int(values, "cosmos_max_concurrency", 8),
+                operation_buffer=_positive_int(values, "cosmos_operation_buffer", 64),
                 retry_total=_positive_int(values, "cosmos_retry_total", 9),
             ),
         )

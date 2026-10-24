@@ -89,7 +89,7 @@ Using the measured charge:
 Average over one hour ≈ 643 RU/s
 ```
 
-Use dedicated autoscale with a maximum of `5,000 RU/s`. This provides burst capacity while reducing the cost during quiet periods. The autoscale maximum is a ceiling; it does not mean the job starts every run at 5,000 RU/s.
+Use dedicated autoscale with a maximum of `10,000 RU/s`. This provides burst capacity while reducing the cost during quiet periods. The autoscale maximum is a ceiling; it does not mean the job starts every run at 10,000 RU/s.
 
 
 ## 4. Indexing policy

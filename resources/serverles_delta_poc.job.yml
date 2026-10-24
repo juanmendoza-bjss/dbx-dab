@@ -78,6 +78,7 @@ resources:
               cosmos_database: ${var.cosmos_database}
               cosmos_container: ${var.cosmos_container}
               cosmos_service_credential_name: ${var.cosmos_service_credential_name}
+              cosmos_retry_total: ${var.cosmos_retry_total}
               poc_batch_size: ${var.poc_batch_size}
               poc_max_concurrency: ${var.poc_max_concurrency}
           timeout_seconds: 14400

@@ -5,6 +5,7 @@ import json
 import time
 from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
+from azure.cosmos.exceptions import CosmosHttpResponseError
 
 from insurance_etl.config.settings import CosmosSettings
 from insurance_etl.shared.models import CosmosWriteError, UploadMetrics
@@ -55,6 +56,14 @@ async def _upsert_document(
         async with semaphore:
             await container.upsert_item(document, response_hook=response_hook)
         return True, charge, None
+    except CosmosHttpResponseError as exc:
+            return False, charge, (
+                f"CosmosHttpResponseError: "
+                f"status={getattr(exc, 'status_code', None)}; "
+                f"substatus={getattr(exc, 'sub_status', None)}; "
+                f"activity_id={getattr(exc, 'activity_id', None)}; "
+                f"message={getattr(exc, 'message', str(exc))}"
+            )
     except Exception as exc:
         # Keep failures document-scoped so the driver receives aggregate metrics.
         return False, charge, f"{type(exc).__name__}: {exc}"
