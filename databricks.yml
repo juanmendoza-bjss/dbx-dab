@@ -1,10 +1,10 @@
 bundle:
   name: insurance-data-publisher
+  databricks_cli_version: '1.12.*' # allow all patch versions of Databricks CLI 1.12
 
 include:
-  - resources/serverless_delta_poc.job.yml
   - resources/serverless_lane1.job.yml
-  - resources/targets/*.yml
+  - resources/targets/targets.yml
 
 artifacts:
   default:
@@ -57,10 +57,6 @@ variables:
     default: insurance_publish_watermark
   upload_audit_table:
     default: insurance_cosmos_upload_audit
-  # watermark_table_location:
-  #   description: Authorized external cloud location for the watermark Delta table.
-  # upload_audit_table_location:
-  #   description: Authorized external cloud location for the audit Delta table.
   cosmos_endpoint:
     description: Cosmos DB account endpoint.
   cosmos_database:
@@ -71,6 +67,10 @@ variables:
     description: Databricks secret scope containing the Cosmos key.
   cosmos_key_secret:
     description: Databricks secret key containing the Cosmos credential.
+  dbx_service_credential_name:
+    description: Databricks service credential used by the driver-side Cosmos.
+  schedule_pause_status:
+    default: PAUSED
   cosmos_write_partitions:
     default: 16
   cosmos_max_concurrency:
@@ -79,12 +79,7 @@ variables:
     default: 64
   cosmos_retry_total:
     default: 9
-  cosmos_service_credential_name:
-    description: Databricks service credential used by the driver-side Cosmos POC.
-  poc_batch_size:
+  hourly_delta_batch_size:
     default: 500
-  poc_max_concurrency:
+  hourly_delta_max_concurrency:
     default: 16
-
-workspace:
-  root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

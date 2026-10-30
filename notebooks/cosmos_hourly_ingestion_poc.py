@@ -62,8 +62,8 @@ WIDGETS = (
     "customer_organisation_table", "customer_org_relation_table",
     "nav_insurer_family_table", "control_catalog", "control_schema",
     "watermark_table", "upload_audit_table", "cosmos_endpoint",
-    "cosmos_database", "cosmos_container", "cosmos_service_credential_name",
-    "cosmos_retry_total", "poc_batch_size", "poc_max_concurrency",
+    "cosmos_database", "cosmos_container", "dbx_service_credential_name",
+    "cosmos_retry_total", "hourly_delta_batch_size", "hourly_delta_max_concurrency",
 )
 
 values = read_widgets(dbutils, WIDGETS)
@@ -79,17 +79,17 @@ try:
     # This provider remains on the notebook driver. It must not be placed in
     # a Spark closure.
     cosmos_credential = dbutils.credentials.getServiceCredentialsProvider(
-        values["cosmos_service_credential_name"]
+        values["dbx_service_credential_name"]
     )
 except Exception as exc:
     LOGGER.exception(
         "Failed to obtain Cosmos service credential stage=%s credential_name=%s",
         stage,
-        values.get("cosmos_service_credential_name", "<missing>"),
+        values.get("dbx_service_credential_name", "<missing>"),
     )
     raise RuntimeError(
         "Cosmos service credential acquisition failed "
-        f"for credential '{values.get('cosmos_service_credential_name', '<missing>')}'"
+        f"for credential '{values.get('dbx_service_credential_name', '<missing>')}'"
     ) from exc
 
 try:
@@ -257,8 +257,8 @@ try:
     metrics = await _upsert_documents(
         documents.toLocalIterator(prefetchPartitions=False),
         cosmos_settings=settings.cosmos,
-        batch_size=_positive_int("poc_batch_size", 500),
-        max_concurrency=_positive_int("poc_max_concurrency", 16),
+        batch_size=_positive_int("hourly_delta_batch_size", 500),
+        max_concurrency=_positive_int("hoiurly_delta_max_concurrency", 16),
     )
 except Exception as exc:
     failure_metrics = UploadMetrics(

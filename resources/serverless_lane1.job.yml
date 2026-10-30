@@ -4,10 +4,12 @@ resources:
       name: ${bundle.target}-insurance-lane1-publish
       description: Hourly incremental publication from Databricks Silver to Cosmos DB.
       max_concurrent_runs: 1
+      queue:
+        enabled: false
       schedule:
         quartz_cron_expression: 0 0 * * * ?
         timezone_id: Europe/London
-        pause_status: PAUSED
+        pause_status: ${var.schedule_pause_status}
       environments:
         - environment_key: default
           spec:
@@ -15,7 +17,7 @@ resources:
             dependencies:
               - ../dist/*.whl
       tasks:
-        - task_key: ensure_control_tables
+        - task_key: setup_control_tables
           environment_key: default
           notebook_task:
             notebook_path: ../notebooks/setup_control_tables.py
@@ -25,14 +27,38 @@ resources:
               control_schema: ${var.control_schema}
               watermark_table: ${var.watermark_table}
               upload_audit_table: ${var.upload_audit_table}
-              # watermark_table_location: ${var.watermark_table_location}
-              # upload_audit_table_location: ${var.upload_audit_table_location}
           timeout_seconds: 900
           max_retries: 1
+          min_retry_interval_millis: 60000
+
+        - task_key: route_ingestion
+          depends_on:
+            - task_key: setup_control_tables
+          environment_key: default
+          notebook_task:
+            notebook_path: ../notebooks/route_ingestion.py
+            base_parameters:
+              pipeline_name: ${var.pipeline_name}
+              control_catalog: ${var.control_catalog}
+              control_schema: ${var.control_schema}
+              watermark_table: ${var.watermark_table}
+              upload_audit_table: ${var.upload_audit_table}
+          timeout_seconds: 900
+          max_retries: 1
+          min_retry_interval_millis: 60000
+
+        - task_key: is_historical_load
+          depends_on:
+            - task_key: route_ingestion
+          condition_task:
+            op: EQUAL_TO
+            left: "{{tasks.route_ingestion.values.is_initial_load}}"
+            right: "true"
 
         - task_key: publish_incremental
           depends_on:
-            - task_key: ensure_control_tables
+            - task_key: is_historical_load
+              outcome: "true"
           environment_key: default
           notebook_task:
             notebook_path: ../notebooks/lane1_entrypoint.py
@@ -56,8 +82,6 @@ resources:
               control_schema: ${var.control_schema}
               watermark_table: ${var.watermark_table}
               upload_audit_table: ${var.upload_audit_table}
-              # watermark_table_location: ${var.watermark_table_location}
-              # upload_audit_table_location: ${var.upload_audit_table_location}
               cosmos_endpoint: ${var.cosmos_endpoint}
               cosmos_database: ${var.cosmos_database}
               cosmos_container: ${var.cosmos_container}
@@ -70,6 +94,45 @@ resources:
           timeout_seconds: 14400
           max_retries: 1
           min_retry_interval_millis: 60000
+        
+        - task_key: hourly_delta_ingestion
+          depends_on:
+            - task_key: is_historical_load
+              outcome: "false"
+          environment_key: default
+          notebook_task:
+            notebook_path: ../notebooks/cosmos_hourly_ingestion_poc.py
+            base_parameters:
+              pipeline_name: ${var.pipeline_name}
+              source_catalog: ${var.source_catalog}
+              source_schema: ${var.source_schema}
+              combined_source_schema: ${var.combined_source_schema}
+              personal_vehicle_table: ${var.personal_vehicle_table}
+              fleet_vehicle_table: ${var.fleet_vehicle_table}
+              policy_table: ${var.policy_table}
+              clu_category_table: ${var.clu_category_table}
+              class_of_use_table: ${var.class_of_use_table}
+              policy_holder_table: ${var.policy_holder_table}
+              personal_named_driver_table: ${var.personal_named_driver_table}
+              fleet_named_driver_table: ${var.fleet_named_driver_table}
+              customer_organisation_table: ${var.customer_organisation_table}
+              customer_org_relation_table: ${var.customer_org_relation_table}
+              nav_insurer_family_table: ${var.nav_insurer_family_table}
+              control_catalog: ${var.control_catalog}
+              control_schema: ${var.control_schema}
+              watermark_table: ${var.watermark_table}
+              upload_audit_table: ${var.upload_audit_table}
+              cosmos_endpoint: ${var.cosmos_endpoint}
+              cosmos_database: ${var.cosmos_database}
+              cosmos_container: ${var.cosmos_container}
+              cosmos_retry_total: ${var.cosmos_retry_total}
+              dbx_service_credential_name: ${var.dbx_service_credential_name}
+              hourly_delta_batch_size: ${var.hourly_delta_batch_size}
+              hourly_delta_max_concurrency: ${var.hourly_delta_max_concurrency}
+          timeout_seconds: 14400
+          max_retries: 1
+          min_retry_interval_millis: 60000
+
       tags:
         application: insurance-data-publisher
         lane: lane1

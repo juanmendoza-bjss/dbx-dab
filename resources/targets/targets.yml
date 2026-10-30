@@ -1,0 +1,65 @@
+targets:
+  dev:
+    default: true
+    mode: development
+    workspace:
+      host: https://<dev-workspace-url>
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      source_catalog: dev_bronze
+      source_schema: nav_mipd
+      combined_source_schema: nav_combined
+      control_catalog: dev_bronze
+      control_schema: tpi_landing
+      cosmos_endpoint: https://cxxx-dev-cosdb.documents.azure.com:443/
+      cosmos_database: tpi-service-db
+      cosmos_container: tpi-latest-vehicle-policies
+      cosmos_secret_scope: tpi-dev-cosmos
+      cosmos_key_secret: tpi-dev-cosdb-key
+      dbx_service_credential_name: mib-dev-cgi-svc-unity-catalog-access-connector-creds
+
+      # Conservative smoke-test settings
+      cosmos_write_partitions: 4
+      cosmos_max_concurrency: 4
+      cosmos_operation_buffer: 16
+      cosmos_retry_total: 9
+
+  nonprod:
+    mode: production
+    run_as:
+      service_principal_name: <nonprod-job-service-principal>
+    workspace:
+      host: https://<nonprod-workspace-url>
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      source_catalog: nonprod_bronze
+      source_schema: nav_mipd
+      combined_source_schema: nav_combined
+      control_catalog: nonprod_bronze
+      control_schema: tpi_landing
+      cosmos_endpoint: https://xxx-nonprod-cosdb.documents.azure.com:443/
+      cosmos_database: tpi-service-db
+      cosmos_container: tpi-latest-vehicle-policies
+      cosmos_secret_scope: tpi-nonprod-cosmos
+      cosmos_key_secret: tpi-nonprod-cosdb-key
+      dbx_service_credential_name: mib-nonprod-cgi-svc-unity-catalog-access-connector-creds
+  
+  prod:
+    mode: production
+    run_as:
+      service_principal_name: <prod-job-service-principal>
+    workspace:
+      host: https://<prod-workspace-url>
+      root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
+    variables:
+      source_catalog: prod_bronze
+      source_schema: nav_mipd
+      combined_source_schema: nav_combined
+      control_catalog: prod_bronze
+      control_schema: tpi_landing
+      cosmos_endpoint: https://xxx-prod-cosdb.documents.azure.com:443/
+      cosmos_database: tpi-service-db
+      cosmos_container: tpi-latest-vehicle-policies
+      cosmos_secret_scope: tpi-prod-cosmos
+      cosmos_key_secret: tpi-prod-cosdb-key
+      dbx_service_credential_name: mib-prod-cgi-svc-unity-catalog-access-connector-creds
