@@ -27,7 +27,7 @@ targets:
   nonprod:
     mode: production
     run_as:
-      service_principal_name: <nonprod-job-service-principal>
+      service_principal_name: <nonprod-job-service-principal-id>
     workspace:
       host: https://<nonprod-workspace-url>
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}
@@ -47,7 +47,7 @@ targets:
   prod:
     mode: production
     run_as:
-      service_principal_name: <prod-job-service-principal>
+      service_principal_name: <prod-job-service-principal-id>
     workspace:
       host: https://<prod-workspace-url>
       root_path: /Workspace/Users/${workspace.current_user.userName}/.bundle/${bundle.name}/${bundle.target}

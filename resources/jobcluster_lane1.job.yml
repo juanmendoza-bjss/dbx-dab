@@ -84,7 +84,7 @@ resources:
               cosmos_max_concurrency: ${var.cosmos_max_concurrency}
               cosmos_operation_buffer: ${var.cosmos_operation_buffer}
               cosmos_retry_total: ${var.cosmos_retry_total}
-          timeout_seconds: 14400
+          timeout_seconds: 35
           max_retries: 1
           min_retry_interval_millis: 60000
       tags:
