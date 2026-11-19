@@ -1,6 +1,7 @@
 import json
 
 import requests
+import logging 
 
 from .config import INSURANCE_API_TIMEOUT_SECONDS, INSURANCE_API_URL
 
@@ -31,17 +32,33 @@ def flatten_payload(value: object, prefix: str = "") -> dict[str, str]:
     return flattened
 
 
-def call_insurance_api(vrm: str) -> dict[str, str]:
+def call_insurance_api(vrm: str, authenticated_username: str) -> list[dict[str, str]]:
     """Call the API and return base fields plus flattened payload fields."""
     if not INSURANCE_API_URL:
         raise CriticalApiFailure("INSURANCE_API_URL is not configured")
+
+    request_body = {"vrm": vrm}
+    request_headers = {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "X-Request-Source": "bulk",
+        "X-Authenticated-Username": authenticated_username,
+    }
+    logging.info(
+        "Insurance API request: method=POST url=%s headers=%s body=%s",
+        INSURANCE_API_URL,
+        request_headers,
+        request_body,
+    )
 
     try:
         response = requests.post(
             INSURANCE_API_URL,
             json={"vrm": vrm},
+            headers = request_headers,
             timeout=INSURANCE_API_TIMEOUT_SECONDS,
         )
+
     except requests.RequestException as exc:
         raise CriticalApiFailure(f"Insurance API request failed: {exc}") from exc
 
@@ -59,10 +76,10 @@ def call_insurance_api(vrm: str) -> dict[str, str]:
             message = str(payload["detail"])
         else:
             message = response.text.strip() or f"HTTP {status_code}"
-    elif status_code == 200:
-        message = "OK"
-    else:
-        message = response.text.strip() or f"HTTP {status_code}"
+    # elif status_code == 200:
+    #     message = "OK"
+    # else:
+    #     message = response.text.strip() or f"HTTP {status_code}"
 
     result = {
         "vrm": vrm,
@@ -70,14 +87,40 @@ def call_insurance_api(vrm: str) -> dict[str, str]:
         "api_status_message": message,
     }
 
-    if status_code == 200:
-        try:
-            response_body = response.json()
-        except (ValueError, json.JSONDecodeError) as exc:
-            raise CriticalApiFailure("Insurance API returned invalid JSON for HTTP 200") from exc
+    if status_code != 200:
+        message = response.text.strip() or f"HTTP {status_code}"
+        return [
+            {
+                "vrm": vrm,
+                "api_status_code": str(status_code),
+                "api_status_message": message,
+            }
+        ]
+    
+    try:
+        response_body = response.json()
+    except (ValueError, json.JSONDecodeError) as exc:
+        raise CriticalApiFailure("Insurance API returned invalid JSON for HTTP 200") from exc
 
-        payload = response_body.get("payload") if isinstance(response_body, dict) else None
-        if isinstance(payload, list) and payload and isinstance(payload[0], dict):
-            result.update(flatten_payload(payload[0]))
+    # payload = response_body.get("payload") if isinstance(response_body, dict) else None
+    # if isinstance(payload, list) and payload and isinstance(payload[0], dict):
+    #     result.update(flatten_payload(payload[0]))
+
+    result: list[dict[str, str]] = []
+
+    for policy in payload:
+        if not isinstance(policy, dict):
+            raise CriticalApiFailure(
+                "Insurance API returned an invalid policy record"
+            )
+
+        row = {
+            "vrm": vrm,
+            "api_status_code": "200",
+            "api_status_message": "OK",
+        }
+
+        row.update(flatten_payload(policy))
+        result.append(row)
 
     return result

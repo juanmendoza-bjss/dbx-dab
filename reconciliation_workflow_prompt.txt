@@ -1,0 +1,293 @@
+CONTEXTO
+
+Estoy trabajando en una aplicación Databricks que publica documentos de seguros desde Unity
+Catalog hacia Azure Cosmos DB. La carga histórica inicial contiene aproximadamente 39 millones de
+registros.
+
+La carga histórica actual utiliza un writer distribuido basado en Spark y Azure Cosmos SDK. El
+workflow ya fue desplegado en PROD. Si una o más operaciones Cosmos fallan después de los
+reintentos internos del SDK, la tarea completa termina como FAILED y el watermark no avanza.
+
+El problema es que la implementación actual solo conserva métricas agregadas de los fallos. No
+conserva la identidad de cada documento fallido. Por tanto, si la corrida falla, conocemos el
+número de registros fallidos, pero no cuáles son.
+
+OBJETIVO
+
+Construir un workflow independiente de reconciliación y recuperación que permita completar la
+carga histórica sin volver a escribir innecesariamente todos los documentos.
+
+El diseño acordado es:
+
+1. Crear un cliente asíncrono de Cosmos en el driver de Databricks.
+2. Obtener el Service Credential mediante Unity Catalog y el Access Connector.
+3. Leer paginadamente desde Cosmos los campos necesarios para identificar los documentos:
+   - id
+   - vrm
+   - policy_nbr
+4. Guardar las claves leídas desde Cosmos en una tabla Delta intermedia.
+5. Leer los aproximadamente 39 millones de registros desde la fuente utilizando el SQL de la
+   librería `insurance_etl`.
+6. Generar para cada registro fuente la misma identidad utilizada por Cosmos:
+   - document id = `vrm-policy_nbr`
+   - partition key = `vrm`
+7. Ejecutar un anti-join distribuido en Spark entre los registros fuente y las claves existentes
+   en Cosmos.
+8. Identificar los documentos que existen en la fuente pero no en Cosmos.
+9. Construir los documentos faltantes utilizando el contrato existente de Cosmos.
+10. Escribir únicamente los documentos faltantes mediante el Cosmos async SDK desde el driver.
+11. Aplicar los reintentos internos del SDK y reintentos de aplicación para errores transitorios,
+    especialmente HTTP 429.
+12. Respetar `Retry-After` cuando Cosmos lo proporcione.
+13. Persistir en Delta los documentos que continúen fallando después de todos los reintentos.
+14. Avanzar el watermark únicamente cuando no existan fallos pendientes.
+
+AUTENTICACIÓN
+
+El cliente Cosmos debe autenticarse de forma similar a la ingesta horaria actual:
+
+```python
+service_credential = (
+    dbutils.credentials
+    .getServiceCredentialsProvider(service_credential_name)
+)
+
+async with CosmosClient(
+    endpoint,
+    credential=service_credential,
+    retry_total=retry_total,
+) as client:
+    ...
+```
+
+Restricciones:
+
+- El Service Credential debe permanecer en el driver.
+- No debe serializarse ni enviarse a Spark workers.
+- No debe crearse la credencial dentro de los workers.
+- Spark sí debe utilizarse para leer la fuente, ejecutar el anti-join y construir los documentos.
+- Las llamadas Cosmos de lectura y escritura deben ejecutarse desde el driver con concurrencia
+  limitada.
+
+FUENTE DE DATOS
+
+Reutilizar el SQL empaquetado en la librería `insurance_etl`, especialmente `lane1_extract.sql`,
+para conservar:
+
+- Las mismas tablas fuente.
+- Los mismos joins.
+- Las mismas reglas de selección.
+- El mismo contrato de documentos.
+
+La recuperación debe recibir explícitamente los mismos parámetros de la corrida histórica fallida,
+incluyendo el watermark o la ventana histórica original. No debe depender accidentalmente del
+watermark actual si ese valor cambió.
+
+La clave Cosmos debe generarse exactamente como en el writer existente. Deben respetarse:
+
+- Normalización del VRM.
+- Conversión de `policy_nbr`.
+- Sustitución de caracteres no válidos en el document ID.
+- Uso de `vrm` como partition key.
+
+Como puede existir más de una póliza válida para un mismo VRM, nunca se debe comparar únicamente
+por VRM. La comparación debe utilizar la combinación:
+
+```text
+document_id + partition_key
+```
+
+LECTURA PAGINADA DE COSMOS
+
+La extracción de Cosmos debe:
+
+- Utilizar una consulta que devuelva únicamente `id`, `vrm` y `policy_nbr`.
+- Leer resultados por páginas.
+- Utilizar continuation tokens.
+- Guardar una página en Delta antes de guardar su continuation token.
+- Permitir reanudar desde el último token confirmado.
+- No utilizar `collect()` para cargar todos los documentos en el driver.
+- Controlar la concurrencia y el consumo de RU.
+
+Una consulta conceptual es:
+
+```sql
+SELECT c.id, c.vrm, c.policy_nbr
+FROM c
+```
+
+El proceso debe tratar correctamente los siguientes casos:
+
+- Página leída correctamente.
+- HTTP 429 durante la lectura.
+- Error transitorio después de agotar los reintentos del SDK.
+- Error permanente de autenticación o permisos.
+- Fallo después de guardar la página pero antes de guardar el token.
+- Reinicio del proceso desde el último token confirmado.
+
+REINTENTOS
+
+Utilizar dos niveles de reintento:
+
+1. Reintentos internos del Cosmos SDK mediante `retry_total`.
+2. Reintentos de aplicación para errores transitorios que continúen después del SDK.
+
+Reintentar preferentemente:
+
+- HTTP 429.
+- HTTP 408.
+- Errores HTTP 5xx.
+- Errores de red transitorios.
+
+No reintentar indefinidamente:
+
+- Errores de autenticación.
+- Errores de permisos.
+- Documentos inválidos.
+- IDs o partition keys inválidos.
+
+Cuando exista `Retry-After`, respetar ese valor. Si no existe, utilizar un backoff limitado y
+configurable.
+
+ANTI-JOIN
+
+Guardar las claves de Cosmos en una tabla Delta y ejecutar el anti-join en Spark. No traer la lista
+completa al driver.
+
+El resultado debe identificar los registros presentes en la fuente pero ausentes en Cosmos. Debe
+evitar duplicados en la combinación `id + vrm` antes de la escritura.
+
+ESCRITURA DE DOCUMENTOS FALTANTES
+
+Los documentos faltantes deben escribirse en batches con el cliente Cosmos asíncrono del driver.
+
+Requisitos:
+
+- Usar `asyncio.Semaphore` para limitar solicitudes simultáneas.
+- No enviar todos los documentos a memoria sin límite.
+- Registrar métricas agregadas al final.
+- Capturar request charge.
+- Capturar status code, substatus, Activity ID y mensaje de error.
+- Reintentar únicamente los documentos que fallen.
+- No repetir documentos que ya fueron escritos correctamente dentro del mismo proceso.
+
+TABLA DE FALLOS
+
+Todas las tablas creadas como parte de este workflow deben ubicarse en el catálogo y schema
+operativo del entorno correspondiente:
+
+```text
+{env}_bronze.tpi_landing.<nombre_de_tabla>
+```
+
+Por ejemplo, para el entorno `dev`:
+
+```text
+dev_bronze.tpi_landing.cosmos_reconciliation_failures
+```
+
+El valor de `{env}` debe obtenerse de la configuración del entorno y no debe codificarse de forma
+permanente en el notebook.
+
+Crear una tabla Delta para los fallos definitivos, por ejemplo:
+
+```text
+{env}_bronze.tpi_landing.cosmos_reconciliation_failures
+```
+
+El esquema debe incluir como mínimo:
+
+```text
+run_id
+document_id
+vrm
+partition_key
+policy_nbr
+source_watermark
+document_json
+http_status
+sub_status
+activity_id
+retry_after
+attempt_count
+error_message
+status
+created_on
+last_attempted_on
+```
+
+Los estados mínimos pueden ser:
+
+- `PENDING`
+- `RESOLVED`
+- `PERMANENT_FAILURE`
+
+Si un documento permanece fallido después de los reintentos de aplicación:
+
+- Guardarlo en la tabla.
+- Marcar la corrida como FAILED.
+- No avanzar el watermark.
+
+WATERMARK Y AUDITORÍA
+
+Aplicar la siguiente regla:
+
+```text
+Todos los documentos requeridos escritos correctamente
+    -> avanzar watermark
+
+Uno o más documentos fallidos
+    -> no avanzar watermark
+    -> registrar la corrida como FAILED
+```
+
+La solución no debe modificar el comportamiento de la ingesta horaria ni del writer histórico
+existente en la primera fase. Preferir un notebook/job independiente de reconciliación.
+
+PRUEBAS REQUERIDAS
+
+Crear primero un POC sobre una muestra controlada, por ejemplo 100.000 registros. Incluir pruebas
+para:
+
+1. Lectura paginada exitosa.
+2. Continuation token guardado después de persistir la página.
+3. Reanudación desde el último token confirmado.
+4. HTTP 429 durante la lectura y reintento mediante `Retry-After`.
+5. Error permanente de lectura.
+6. Anti-join correcto con más de una póliza para un mismo VRM.
+7. Generación idéntica de `id` y partition key respecto al writer existente.
+8. Escritura asíncrona exitosa de documentos faltantes.
+9. HTTP 429 durante la escritura y reintento selectivo.
+10. Un documento fallido no provoca la repetición de los documentos exitosos.
+11. Persistencia de fallos con todos los datos necesarios para recuperarlos.
+12. Fallo al escribir la tabla de errores sin ocultar el error original de Cosmos.
+13. Watermark sin cambios cuando existe un fallo.
+14. Watermark avanzado únicamente después de una recuperación completa.
+15. Métricas agregadas correctas.
+
+ENTREGABLES
+
+Producir:
+
+- Notebook o notebooks del workflow de reconciliación.
+- Funciones de lectura paginada, anti-join, escritura y reintentos.
+- Definición de tablas Delta intermedias y de fallos.
+- Configuración del Asset Bundle, preferiblemente como workflow separado.
+- Pruebas unitarias.
+- Prueba de integración con una muestra controlada.
+- Documentación del flujo y del procedimiento de recuperación.
+- Estimación basada en métricas reales de RU/s, duración, 429 y documentos procesados.
+
+FORMA DE TRABAJO
+
+Antes de modificar archivos, inspecciona el código existente y presenta:
+
+1. Los archivos que se reutilizarán.
+2. Los archivos nuevos que se crearán.
+3. Las funciones existentes que pueden adaptarse.
+4. Los riesgos técnicos.
+5. El plan de implementación por pasos.
+
+No modifiques la ingesta horaria ni el writer histórico existente sin explicar primero el impacto.
+Prioriza una implementación sencilla, comprobable y compatible con la autenticación mediante
+Unity Catalog Service Credential.
