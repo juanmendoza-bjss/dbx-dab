@@ -27,6 +27,7 @@ resources:
               control_schema: ${var.control_schema}
               watermark_table: ${var.watermark_table}
               upload_audit_table: ${var.upload_audit_table}
+              upload_failure_table: ${var.upload_failure_table}
           timeout_seconds: 900
           max_retries: 1
           min_retry_interval_millis: 60000
@@ -43,6 +44,7 @@ resources:
               control_schema: ${var.control_schema}
               watermark_table: ${var.watermark_table}
               upload_audit_table: ${var.upload_audit_table}
+              upload_failure_table: ${var.upload_failure_table}
           timeout_seconds: 900
           max_retries: 1
           min_retry_interval_millis: 60000
@@ -82,6 +84,7 @@ resources:
               control_schema: ${var.control_schema}
               watermark_table: ${var.watermark_table}
               upload_audit_table: ${var.upload_audit_table}
+              upload_failure_table: ${var.upload_failure_table}
               cosmos_endpoint: ${var.cosmos_endpoint}
               cosmos_database: ${var.cosmos_database}
               cosmos_container: ${var.cosmos_container}
@@ -91,9 +94,9 @@ resources:
               cosmos_max_concurrency: ${var.cosmos_max_concurrency}
               cosmos_operation_buffer: ${var.cosmos_operation_buffer}
               cosmos_retry_total: ${var.cosmos_retry_total}
-          timeout_seconds: 14400
-          max_retries: 1
-          min_retry_interval_millis: 60000
+          timeout_seconds: 0
+          max_retries: 0
+          min_retry_interval_millis: 0
         
         - task_key: hourly_delta_ingestion
           depends_on:

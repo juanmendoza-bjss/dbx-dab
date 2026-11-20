@@ -9,6 +9,7 @@ WIDGETS = (
     "control_schema",
     "watermark_table",
     "upload_audit_table",
+    "upload_failure_table",
     # "watermark_table_location",
     # "upload_audit_table_location",
 )
@@ -18,8 +19,10 @@ control = ControlTables(
     schema=values["control_schema"],
     watermark_table=values["watermark_table"],
     upload_audit_table=values["upload_audit_table"],
+    upload_failure_table=values["upload_failure_table"],
     # watermark_location=values["watermark_table_location"],
     # upload_audit_location=values["upload_audit_table_location"],
 )
 ensure_control_tables(spark, control, pipeline_name=values["pipeline_name"])
 print(f"Control tables are ready in {control.catalog}.{control.schema}")
+print(f"Upload failure table: {control.upload_failure_fqn}")

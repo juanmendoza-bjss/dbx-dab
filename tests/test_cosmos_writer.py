@@ -1,12 +1,15 @@
 import asyncio
+import json
+from datetime import datetime, timezone
 from unittest.mock import Mock
 
 import pandas as pd
 import pytest
+from azure.cosmos.exceptions import CosmosHttpResponseError
 
 from insurance_etl.config.settings import CosmosSettings
 from insurance_etl.cosmos import writer
-from insurance_etl.shared.models import CosmosWriteError
+from insurance_etl.shared.models import CosmosUploadFailure, CosmosWriteError
 
 
 class ContainerStub:
@@ -89,15 +92,36 @@ def test_decode_documents_rejects_malformed_json():
 )
 def test_upsert_document_converts_exception_to_failure_metric(failure, expected_message):
     result = asyncio.run(
-        writer._upsert_document(ContainerStub([failure]), asyncio.Semaphore(1), {"id": "1"})
+        writer._upsert_document(
+            ContainerStub([failure]),
+            asyncio.Semaphore(1),
+            {"id": "1", "vrm": "ABC123"},
+            run_id="run-123",
+        )
     )
 
-    assert result == (False, 3.5, expected_message)
+    success, charge, failure_record = result
+
+    assert success is False
+    assert charge == 3.5
+    assert isinstance(failure_record, CosmosUploadFailure)
+    assert failure_record.run_id == "run-123"
+    assert failure_record.document_id == "1"
+    assert failure_record.vrm == "ABC123"
+    assert failure_record.document_json == '{"id":"1","vrm":"ABC123"}'
+    assert failure_record.error_message == expected_message
+    assert failure_record.status == "PENDING"
+    assert failure_record.created_on.tzinfo == timezone.utc
 
 
 def test_upsert_document_returns_success_and_request_charge():
     result = asyncio.run(
-        writer._upsert_document(ContainerStub(), asyncio.Semaphore(1), {"id": "1"})
+        writer._upsert_document(
+            ContainerStub(),
+            asyncio.Semaphore(1),
+            {"id": "1"},
+            run_id="run-123",
+        )
     )
 
     assert result == (True, 3.5, None)
@@ -140,7 +164,7 @@ def test_upload_partition_aggregates_success_and_uses_configuration(
     assert client.closed is True
 
 
-def test_upload_partition_aggregates_mixed_results_and_limits_errors(
+def test_upload_partition_aggregates_mixed_results_and_captures_all_failures(
     monkeypatch,
     cosmos_settings,
 ):
@@ -160,7 +184,49 @@ def test_upload_partition_aggregates_mixed_results_and_limits_errors(
     assert metrics["succeeded"] == 0
     assert metrics["failed"] == 6
     assert metrics["request_charge"] == 6.0
-    assert metrics["error_message"].count("failure-") == 5
+    failure_records = json.loads(metrics["error_message"])
+    assert len(failure_records) == 6
+    assert {record["document_id"] for record in failure_records} == set(map(str, range(6)))
+
+
+def test_upsert_document_captures_cosmos_http_error():
+    cosmos_error = CosmosHttpResponseError(
+        status_code=400,
+        message="Invalid character in document id",
+        sub_status=0,
+    )
+    setattr(cosmos_error, "activity_id", "activity-123")
+    setattr(cosmos_error, "message", "Invalid character in document id")
+
+    result = asyncio.run(
+        writer._upsert_document(
+            ContainerStub([cosmos_error]),
+            asyncio.Semaphore(1),
+            {
+                "id": "ABC123-POL001",
+                "vrm": "ABC123",
+            },
+            run_id="run-123",
+        )
+    )
+
+    success, charge, failure = result
+
+    assert success is False
+    assert charge == 3.5
+    assert isinstance(failure, CosmosUploadFailure)
+    assert failure.run_id == "run-123"
+    assert failure.document_id == "ABC123-POL001"
+    assert failure.vrm == "ABC123"
+    assert failure.document_json == '{"id":"ABC123-POL001","vrm":"ABC123"}'
+    assert failure.error_message == (
+        "CosmosHttpResponseError: status=400; "
+        "substatus=0; activity_id=activity-123; "
+        "message=Invalid character in document id"
+    )
+    assert failure.status == "PENDING"
+    assert isinstance(failure.created_on, datetime)
+    assert failure.created_on.tzinfo == timezone.utc
 
 
 def test_upload_partition_rejects_bad_json_before_upload(monkeypatch, cosmos_settings):
@@ -214,6 +280,15 @@ def test_write_raises_cosmos_write_error_for_aggregate_failure(
     aggregate.repartition.return_value = aggregate
     aggregate.mapInPandas.return_value = aggregate
     aggregate.agg.return_value = aggregate
+    failure_record = {
+        "run_id": "run-123",
+        "document_id": "DOC-1",
+        "vrm": "ABC123",
+        "document_json": '{"id":"DOC-1","vrm":"ABC123"}',
+        "error_message": "throttled",
+        "status": "PENDING",
+        "created_on": "2026-01-01T00:00:00+00:00",
+    }
     aggregate.collect.return_value = [
         {
             "attempted": 2,
@@ -221,7 +296,7 @@ def test_write_raises_cosmos_write_error_for_aggregate_failure(
             "failed": 1,
             "request_charge": 3.5,
             "max_source_watermark": None,
-            "error_message": "throttled",
+            "failure_payloads": [json.dumps([failure_record])],
         }
     ]
 
@@ -230,6 +305,10 @@ def test_write_raises_cosmos_write_error_for_aggregate_failure(
 
     assert raised.value.metrics.attempted == 2
     assert raised.value.metrics.failed == 1
+    assert raised.value.metrics.failures[0].document_id == "DOC-1"
+    assert raised.value.metrics.failures[0].document_json == (
+        '{"id":"DOC-1","vrm":"ABC123"}'
+    )
 
 
 def test_write_returns_aggregate_metrics_when_all_documents_succeed(
@@ -247,7 +326,7 @@ def test_write_returns_aggregate_metrics_when_all_documents_succeed(
             "failed": 0,
             "request_charge": 7.0,
             "max_source_watermark": None,
-            "error_message": "",
+            "failure_payloads": [],
         }
     ]
 

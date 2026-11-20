@@ -64,6 +64,7 @@ class ControlTables:
     schema: str
     watermark_table: str
     upload_audit_table: str
+    upload_failure_table: str = "insurance_cosmos_upload_failures"
     # watermark_location: str
     # upload_audit_location: str
 
@@ -74,6 +75,10 @@ class ControlTables:
     @property
     def upload_audit_fqn(self) -> str:
         return f"{self.catalog}.{self.schema}.{self.upload_audit_table}"
+
+    @property
+    def upload_failure_fqn(self) -> str:
+        return f"{self.catalog}.{self.schema}.{self.upload_failure_table}"
 
 
 @dataclass(frozen=True)
@@ -125,6 +130,7 @@ class RuntimeSettings:
                 schema=_required(values, "control_schema"),
                 watermark_table=_required(values, "watermark_table"),
                 upload_audit_table=_required(values, "upload_audit_table"),
+                upload_failure_table=_required(values, "upload_failure_table"),
                 # watermark_location=_required(values, "watermark_table_location"),
                 # upload_audit_location=_required(values, "upload_audit_table_location"),
             ),

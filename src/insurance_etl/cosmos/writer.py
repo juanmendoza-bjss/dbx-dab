@@ -4,11 +4,13 @@ import asyncio
 import json
 import time
 from collections.abc import Iterable
+from dataclasses import asdict
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any
 from azure.cosmos.exceptions import CosmosHttpResponseError
 
 from insurance_etl.config.settings import CosmosSettings
-from insurance_etl.shared.models import CosmosWriteError, UploadMetrics
+from insurance_etl.shared.models import CosmosUploadFailure, CosmosWriteError, UploadMetrics
 
 if TYPE_CHECKING:
     from pyspark.sql import DataFrame
@@ -45,8 +47,22 @@ async def _upsert_document(
     container: Any,
     semaphore: asyncio.Semaphore,
     document: dict[str, Any],
-) -> tuple[bool, float, str | None]:
+    *,
+    run_id: str,
+) -> tuple[bool, float, CosmosUploadFailure | None]:
     charge = 0.0
+    document_json = json.dumps(document, ensure_ascii=False, separators=(",", ":"))
+
+    def failure_record(error_message: str) -> CosmosUploadFailure:
+        return CosmosUploadFailure(
+            run_id=run_id,
+            document_id=str(document["id"]),
+            vrm=document.get("vrm"),
+            document_json=document_json,
+            error_message=error_message,
+            status="PENDING",
+            created_on=datetime.now(timezone.utc),
+        )
 
     def response_hook(headers: dict[str, str], _result: object) -> None:
         nonlocal charge
@@ -57,21 +73,31 @@ async def _upsert_document(
             await container.upsert_item(document, response_hook=response_hook)
         return True, charge, None
     except CosmosHttpResponseError as exc:
-            return False, charge, (
+        message = getattr(exc, "message", None)
+        if message is None:
+            try:
+                message = str(exc)
+            except Exception:
+                message = f"{type(exc).__name__}"
+        return False, charge, failure_record(
+            (
                 f"CosmosHttpResponseError: "
                 f"status={getattr(exc, 'status_code', None)}; "
                 f"substatus={getattr(exc, 'sub_status', None)}; "
                 f"activity_id={getattr(exc, 'activity_id', None)}; "
-                f"message={getattr(exc, 'message', str(exc))}"
+                f"message={message}"
             )
+        )
     except Exception as exc:
         # Keep failures document-scoped so the driver receives aggregate metrics.
-        return False, charge, f"{type(exc).__name__}: {exc}"
+        return False, charge, failure_record(f"{type(exc).__name__}: {exc}")
 
 
 async def _upload_partition(
     batches: Iterable[Any],
     settings: CosmosSettings,
+    *,
+    run_id: str = "unknown",
 ) -> list[dict[str, Any]]:
     import pandas as pd
 
@@ -90,11 +116,16 @@ async def _upload_partition(
             succeeded = 0
             failed = 0
             request_charge = 0.0
-            errors: list[str] = []
+            failures: list[CosmosUploadFailure] = []
             for buffered_documents in _chunks(documents, buffer_size):
                 results = await asyncio.gather(
                     *(
-                        _upsert_document(container, semaphore, document)
+                        _upsert_document(
+                            container,
+                            semaphore,
+                            document,
+                            run_id=run_id,
+                        )
                         for document in buffered_documents
                     )
                 )
@@ -104,8 +135,8 @@ async def _upload_partition(
                         succeeded += 1
                     else:
                         failed += 1
-                        if error and len(errors) < 5:
-                            errors.append(error)
+                        if error is not None:
+                            failures.append(error)
             max_source_watermark = batch["source_watermark"].max()
             batch_metrics.append(
                 {
@@ -119,18 +150,34 @@ async def _upload_partition(
                         if pd.isna(max_source_watermark)
                         else max_source_watermark.to_pydatetime()
                     ),
-                    "error_message": " | ".join(errors) or None,
+                    # error_message is an existing mapInPandas transport field.
+                    # It carries every document failure to the driver; lane1
+                    # replaces it with a table pointer before audit persistence.
+                    "error_message": (
+                        json.dumps(
+                            [
+                                {
+                                    **asdict(failure),
+                                    "created_on": failure.created_on.isoformat(),
+                                }
+                                for failure in failures
+                            ],
+                            ensure_ascii=False,
+                        )
+                        if failures
+                        else None
+                    ),
                 }
             )
 
     return batch_metrics
 
 
-def _partition_uploader(settings: CosmosSettings):
+def _partition_uploader(settings: CosmosSettings, run_id: str = "unknown"):
     def upload(iterator):
         import pandas as pd
 
-        for metrics in asyncio.run(_upload_partition(iterator, settings)):
+        for metrics in asyncio.run(_upload_partition(iterator, settings, run_id=run_id)):
             yield pd.DataFrame([metrics])
 
     return upload
@@ -152,13 +199,16 @@ class CosmosWriter:
     def __init__(self, settings: CosmosSettings) -> None:
         self._settings = settings
 
-    def write(self, documents: DataFrame) -> UploadMetrics:
+    def write(self, documents: DataFrame, *, run_id: str = "unknown") -> UploadMetrics:
         from pyspark.sql import functions as F
 
         upload_started = time.perf_counter()
         rows = (
             documents.repartition(self._settings.write_partitions)
-            .mapInPandas(_partition_uploader(self._settings), schema=self.METRIC_SCHEMA)
+            .mapInPandas(
+                _partition_uploader(self._settings, run_id),
+                schema=self.METRIC_SCHEMA,
+            )
             .agg(
                 F.coalesce(F.sum("attempted"), F.lit(0)).alias("attempted"),
                 F.coalesce(F.sum("succeeded"), F.lit(0)).alias("succeeded"),
@@ -166,11 +216,20 @@ class CosmosWriter:
                 F.coalesce(F.sum("request_charge"), F.lit(0.0)).alias("request_charge"),
                 F.coalesce(F.max("duration_ms"), F.lit(0)).alias("duration_ms"),
                 F.max("max_source_watermark").alias("max_source_watermark"),
-                F.concat_ws(" | ", F.collect_list("error_message")).alias("error_message"),
+                F.collect_list("error_message").alias("failure_payloads"),
             )
             .collect()
         )
         row = rows[0]
+        row_values = row.asDict() if hasattr(row, "asDict") else row
+        failure_records: list[CosmosUploadFailure] = []
+        for records_json in row_values.get("failure_payloads", []) or []:
+            if not records_json:
+                continue
+            for record in json.loads(records_json):
+                record["created_on"] = datetime.fromisoformat(record["created_on"])
+                failure_records.append(CosmosUploadFailure(**record))
+
         metrics = UploadMetrics(
             attempted=row["attempted"],
             succeeded=row["succeeded"],
@@ -178,7 +237,12 @@ class CosmosWriter:
             request_charge=row["request_charge"],
             duration_ms=int((time.perf_counter() - upload_started) * 1000),
             max_source_watermark=row["max_source_watermark"],
-            error_message=row["error_message"] or None,
+            error_message=(
+                "document-level failures captured"
+                if failure_records
+                else None
+            ),
+            failures=tuple(failure_records),
         )
         if metrics.failed:
             raise CosmosWriteError(

@@ -29,21 +29,27 @@ def test_audit_record_maps_all_metrics():
     assert args["upload_duration_ms"] == 12
 
 
-def test_setup_creates_both_control_tables(monkeypatch):
+def test_setup_creates_all_control_tables(monkeypatch):
     watermark = Mock()
     audit = Mock()
+    failure = Mock()
     monkeypatch.setattr(
         "insurance_etl.orchestration.setup.UnityCatalogWatermarkStore", Mock(return_value=watermark)
     )
     monkeypatch.setattr(
         "insurance_etl.orchestration.setup.UnityCatalogUploadAuditStore", Mock(return_value=audit)
     )
-    control = ControlTables("c", "s", "wm", "audit")
+    monkeypatch.setattr(
+        "insurance_etl.orchestration.setup.UnityCatalogUploadFailureStore", Mock(return_value=failure)
+    )
+    control = ControlTables("dev_bronze", "tpi_landing", "wm", "audit", "custom_cosmos_upload_failures")
 
     ensure_control_tables(Mock(), control, pipeline_name="p")
 
     watermark.ensure_table.assert_called_once()
     audit.ensure_table.assert_called_once()
+
+    failure.ensure_table.assert_called_once()
 
 
 def test_audit_table_creation_uses_configured_identifier():

@@ -27,6 +27,7 @@ WIDGETS = (
     "control_schema",
     "watermark_table",
     "upload_audit_table",
+    "upload_failure_table",
     # "watermark_table_location",
     # "upload_audit_table_location",
     "cosmos_endpoint",

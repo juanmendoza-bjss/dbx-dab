@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from insurance_etl.audit.failure_store import UnityCatalogUploadFailureStore
 from insurance_etl.audit.store import UnityCatalogUploadAuditStore
 from insurance_etl.config.settings import ControlTables
 from insurance_etl.watermark.store import UnityCatalogWatermarkStore
@@ -27,4 +28,8 @@ def ensure_control_tables(
         spark,
         control.upload_audit_fqn,
         # control.upload_audit_location,
+    ).ensure_table()
+    UnityCatalogUploadFailureStore(
+        spark,
+        control.upload_failure_fqn,
     ).ensure_table()

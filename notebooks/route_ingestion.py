@@ -17,6 +17,7 @@ WIDGETS = (
     "control_schema",
     "watermark_table",
     "upload_audit_table",
+    "upload_failure_table",
 )
 
 values = read_widgets(dbutils, WIDGETS)
@@ -52,6 +53,7 @@ control = ControlTables(
     schema=values["control_schema"],
     watermark_table=values["watermark_table"],
     upload_audit_table=values["upload_audit_table"],
+    upload_failure_table=values["upload_failure_table"],
 )
 
 has_watermark_record, latest_watermark = read_watermark_state(

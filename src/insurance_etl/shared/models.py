@@ -13,6 +13,20 @@ class UploadMetrics:
     duration_ms: int = 0
     max_source_watermark: datetime | None = None
     error_message: str | None = None
+    failures: tuple[CosmosUploadFailure, ...] = ()
+
+
+@dataclass(frozen=True)
+class CosmosUploadFailure:
+    """One document-level Cosmos upload failure."""
+
+    run_id: str
+    document_id: str
+    vrm: str | None
+    document_json: str
+    error_message: str
+    status: str
+    created_on: datetime
 
 
 class CosmosWriteError(RuntimeError):

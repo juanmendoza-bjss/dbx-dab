@@ -57,6 +57,8 @@ variables:
     default: insurance_publish_watermark
   upload_audit_table:
     default: insurance_cosmos_upload_audit
+  upload_failure_table:
+    default: insurance_cosmos_upload_failures
   cosmos_endpoint:
     description: Cosmos DB account endpoint.
   cosmos_database:
