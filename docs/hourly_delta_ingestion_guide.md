@@ -27,7 +27,9 @@ The hourly delta process provides:
 - Asynchronous Cosmos requests without creating one client per worker.
 - Bounded memory use through streaming and batching.
 - Aggregate upload metrics rather than one log message per request.
-- Watermark advancement only after the complete delta batch succeeds.
+- Watermark advancement when the delta succeeds within the 2% failure threshold.
+- Persistence of every document-level failure in the configured failure table.
+- `SUCCEEDED_WITH_FAILURES` and `FAILED_PENDING_RECOVERY` statuses based on that threshold.
 - Audit records for successful, failed, and no-data runs.
 
 ## When the hourly delta process runs
@@ -76,7 +78,7 @@ flowchart LR
 
 | Component | Responsibility |
 |---|---|
-| `notebooks/cosmos_hourly_ingestion_poc.py` | Reads parameters, obtains the service credential, extracts the delta, streams documents, uploads them, and commits the watermark |
+| `notebooks/hourly_delta_ingestion_nb.py` | Reads parameters, obtains the service credential, extracts the delta, streams documents, uploads them, persists individual failures, and commits the watermark according to the 2% policy |
 | `src/insurance_etl/extraction/incremental.py` | Loads the packaged SQL and extracts records after the current watermark |
 | `src/insurance_etl/mapping/cosmos_document.py` | Maps source rows into the Cosmos document contract |
 | `src/insurance_etl/config/settings.py` | Provides `RuntimeSettings` and `CosmosSettings` |
@@ -97,8 +99,9 @@ cosmos_database: <database name>
 cosmos_container: <container name>
 dbx_service_credential_name: <Databricks service credential>
 cosmos_retry_total: 9
-poc_batch_size: 500
-poc_max_concurrency: 16
+hourly_delta_batch_size: 250
+hourly_delta_max_concurrency: 8
+upload_failure_table: insurance_cosmos_upload_failures
 ~~~
 
 ### 2. Obtain the service credential on the driver
@@ -199,14 +202,14 @@ The client is created on the driver. The configured `retry_total` is passed to t
 
 ### 8. Upload documents in bounded batches
 
-The notebook accumulates up to `poc_batch_size` documents, then sends that batch using asynchronous requests. An `asyncio.Semaphore` limits the number of active requests to `poc_max_concurrency`.
+The notebook accumulates up to `hourly_delta_batch_size` documents, then sends that batch using asynchronous requests. An `asyncio.Semaphore` limits the number of active requests to `hourly_delta_max_concurrency`.
 
-For example, with a batch size of 500 and concurrency of 16:
+For example, with a batch size of 250 and concurrency of 8:
 
 ~~~text
-Read up to 500 documents
+Read up to 250 documents
         ↓
-Start up to 16 Cosmos requests at a time
+Start up to 8 Cosmos requests at a time
         ↓
 Wait for the batch results
         ↓
@@ -239,18 +242,15 @@ For `CosmosHttpResponseError`, the captured message may include the HTTP status,
 
 ### 11. Decide whether the upload succeeded
 
-If any document failed, the notebook:
+If documents fail, the notebook persists every individual failure, including the document JSON, in `upload_failure_table`.
 
-1. Aggregates the upload metrics.
-2. Attempts to write a `FAILED` audit record.
-3. Does not advance the watermark.
-4. Raises an error so the Databricks task fails.
+When the failure rate is at or below 2%, it records `SUCCEEDED_WITH_FAILURES` and advances the watermark. When the failure rate is above 2%, it records `FAILED_PENDING_RECOVERY`, leaves the watermark unchanged, and fails the task.
 
 If no documents were found, it records `NO_DATA` and does not advance the watermark.
 
 ### 12. Commit the new watermark
 
-After every document in the delta succeeds, the notebook commits the maximum source watermark:
+After a successful upload, or when failures remain within the 2% limit, the notebook commits the maximum source watermark:
 
 ~~~python
 watermark_store.commit(
@@ -260,13 +260,13 @@ watermark_store.commit(
 )
 ~~~
 
-The watermark is therefore advanced only after the complete delta upload succeeds.
+The watermark is therefore advanced only after the upload is successful according to the configured failure policy.
 
 If the watermark commit fails, the notebook attempts a `FAILED` audit record, logs the problem if that audit write also fails, and raises an error. The run is not considered successfully committed.
 
 ### 13. Record the final audit result
 
-After a successful watermark commit, the notebook writes a `SUCCEEDED` audit row. When there are no documents, it writes a `NO_DATA` row.
+After a successful watermark commit, the notebook writes either `SUCCEEDED` or `SUCCEEDED_WITH_FAILURES`. When there are no documents, it writes `NO_DATA`.
 
 Failure audit writes are best effort:
 
@@ -331,9 +331,10 @@ sequenceDiagram
 
 | Setting | Default | Purpose |
 |---|---:|---|
-| `poc_batch_size` | 500 | Maximum documents held in one driver-side upload batch |
-| `poc_max_concurrency` | 16 | Maximum active Cosmos requests from the driver |
+| `hourly_delta_batch_size` | 250 | Maximum documents held in one driver-side upload batch |
+| `hourly_delta_max_concurrency` | 8 | Maximum active Cosmos requests from the driver |
 | `cosmos_retry_total` | 9 | Azure SDK retry allowance for eligible transient failures |
+| `upload_failure_table` | `insurance_cosmos_upload_failures` | Unity Catalog table for document-level failures |
 | `max_retries` | 1 | Databricks task-level retry count |
 
 The driver-centric design has no `cosmos_write_partitions` setting for the upload itself. Spark still performs the extraction and mapping, but the Cosmos network calls are made from the driver.
@@ -351,4 +352,4 @@ The hourly process has important boundaries:
 
 ## Key takeaway
 
-The new hourly delta process keeps the Cosmos authentication and upload activity on the driver, where the approved Databricks service credential can be used safely. It streams a bounded hourly delta from Spark, uploads documents asynchronously with controlled concurrency, records the outcome, and advances the watermark only after the complete delta has succeeded.
+The hourly delta process keeps Cosmos authentication and upload activity on the driver, where the approved Databricks service credential can be used safely. It streams a bounded hourly delta from Spark, uploads documents asynchronously with controlled concurrency, persists every document-level failure, applies the same 2% policy as historical ingestion, and advances the watermark when the run is successful under that policy.

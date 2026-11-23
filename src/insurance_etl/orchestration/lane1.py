@@ -64,12 +64,11 @@ def _with_failure_reference(
     return replace(metrics, error_message=reference)
 
 
-def _record_individual_failures(
+def _record_failures(
     failure_store: UnityCatalogUploadFailureStore,
     metrics: UploadMetrics,
 ) -> None:
-    for failure in metrics.failures:
-        failure_store.record(failure=failure)
+    failure_store.record_many(failures=metrics.failures)
 
 
 def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
@@ -134,11 +133,25 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
             source_watermark=current_watermark,
             metrics=metrics,
         )
-        LOGGER.info("Lane 1 completed run_id=%s metrics=%s", run_id, metrics)
+        # LOGGER.info("Lane 1 completed run_id=%s metrics=%s", run_id, metrics)
         return metrics
+        LOGGER.info(
+            "Historical Ingestion job completed "
+            "run_id=%s attempted=%s succeeded=%s failed=%s "
+            "request_charge=%.2f duration_ms=%s "
+            "max_source_watermark=%s failure_count=%s",
+            run_id,
+            metrics.attempted,
+            metrics.succeeded,
+            metrics.failed,
+            metrics.request_charge,
+            metrics.duration_ms,
+            metrics.max_source_watermark,
+            len(metrics.failures),
+        )
     except CosmosWriteError as exc:
-        LOGGER.exception("Lane 1 failed run_id=%s stage=%s", run_id, stage)
-        _record_individual_failures(failure_store, exc.metrics)
+        LOGGER.warning("Lane 1 recorded failed transactions run_id=%s stage=%s", run_id, stage)
+        _record_failures(failure_store, exc.metrics)
         failure_metrics = _with_failure_reference(
             exc.metrics,
             table_name=settings.control.upload_failure_fqn,
@@ -164,13 +177,26 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
                 source_watermark=current_watermark,
                 metrics=failure_metrics,
             )
-            LOGGER.info(
-                "Lane 1 completed with acceptable failures run_id=%s metrics=%s",
-                run_id,
-                exc.metrics,
-            )
+            # LOGGER.info(
+            #     "Lane 1 completed with acceptable failures run_id=%s metrics=%s",
+            #     run_id,
+            #     exc.metrics,
+            # )
             return exc.metrics
-
+            LOGGER.info(
+                "Historical Ingestion job completed with acceptable failures "
+                "run_id=%s attempted=%s succeeded=%s failed=%s "
+                "request_charge=%.2f duration_ms=%s "
+                "max_source_watermark=%s failure_count=%s",
+                run_id,
+                exc.metrics.attempted,
+                exc.metrics.succeeded,
+                exc.metrics.failed,
+                exc.metrics.request_charge,
+                exc.metrics.duration_ms,
+                exc.metrics.max_source_watermark,
+                len(exc.metrics.failures),
+            )
         _record_failure_audit(
             audit_store,
             run_id=run_id,

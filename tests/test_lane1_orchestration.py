@@ -169,7 +169,7 @@ def test_two_percent_failures_commit_watermark_and_record_partial_success(monkey
 
     assert result == metrics
     wm.commit.assert_called_once()
-    assert failure_store.record.call_count == 2
+    failure_store.record_many.assert_called_once_with(failures=metrics.failures)
     assert audit.record.call_args.kwargs["status"] == "SUCCEEDED_WITH_FAILURES"
     assert "failures" in audit.record.call_args.kwargs["metrics"].error_message
     assert "representative failure" not in audit.record.call_args.kwargs["metrics"].error_message
@@ -195,5 +195,5 @@ def test_more_than_two_percent_failures_do_not_commit_watermark(monkeypatch):
         lane1.run_lane1(cast("SparkSession", spark), make_settings())
 
     wm.commit.assert_not_called()
-    assert failure_store.record.call_count == 3
+    failure_store.record_many.assert_called_once_with(failures=metrics.failures)
     assert audit.record.call_args.kwargs["status"] == "FAILED_PENDING_RECOVERY"

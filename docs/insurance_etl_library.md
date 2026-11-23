@@ -210,7 +210,7 @@ The distributed design creates Cosmos clients inside Spark worker closures. This
 
 However, the current serverless architecture has an authentication limitation. The approved Databricks service-credential provider is obtained on the driver and cannot safely be serialized and sent inside Spark worker closures. The historical writer instead uses a worker-compatible Cosmos credential supplied through the existing runtime configuration.
 
-For hourly updates, the application therefore uses `notebooks/cosmos_hourly_ingestion_poc.py` rather than `CosmosWriter`:
+For hourly updates, the application therefore uses `notebooks/hourly_delta_ingestion_nb.py` rather than `CosmosWriter`:
 
 ```mermaid
 flowchart LR
@@ -227,14 +227,16 @@ The hourly notebook:
 - never sends that credential to Spark workers;
 - streams rows instead of collecting the complete delta into driver memory;
 - uploads bounded batches with asynchronous requests;
-- commits the watermark only after the complete hourly batch succeeds.
+- persists every document-level failure through `UnityCatalogUploadFailureStore`;
+- applies the same 2% failure threshold as historical ingestion;
+- commits the watermark when the hourly batch succeeds within that threshold.
 
 This split is deliberate:
 
 | Workload | Publisher | Reason |
 |---|---|---|
 | Historical load | `CosmosWriter` | Large volume benefits from distributed Spark workers and parallel uploads. |
-| Hourly delta | `cosmos_hourly_ingestion_poc.py` | Smaller batches can use the driver-held service credential safely. |
+| Hourly delta | `hourly_delta_ingestion_nb.py` | Smaller batches can use the driver-held service credential safely while sharing failure policy and persistence. |
 
 The driver-centric hourly approach is not intended for the initial publication of tens of millions of records. Its practical limits are driver memory, driver network throughput, execution time, and the size of the hourly delta.
 
@@ -322,10 +324,10 @@ The notebooks under `notebooks/` are Databricks task entry points. Most are inte
 
 Their roles are:
 
-- `setup_control_tables.py` reads control-table parameters and calls `orchestration.setup.ensure_control_tables` to create the watermark and upload-audit tables when needed.
+- `setup_control_tables.py` reads control-table parameters and calls `orchestration.setup.ensure_control_tables` to create the watermark, upload-audit, and upload-failure tables when needed.
 - `route_ingestion.py` reads the latest watermark state and sets the Databricks task value used to choose the historical-load or hourly-delta branch. It fails when a watermark row exists with a `NULL` value because the workflow state is ambiguous.
 - `lane1_entrypoint.py` loads widget values, obtains the configured Cosmos credential from the Databricks secret scope, builds `RuntimeSettings`, and calls `orchestration.lane1.run_lane1`. This is the distributed historical-load entry point.
-- `cosmos_hourly_ingestion_poc.py` loads hourly settings, obtains the Databricks service credential on the driver, extracts the delta, maps documents, streams them with `toLocalIterator`, uploads bounded asynchronous batches, records metrics, and commits the watermark after success.
+- `hourly_delta_ingestion_nb.py` loads hourly settings, obtains the Databricks service credential on the driver, extracts the delta, maps documents, streams them with `toLocalIterator`, uploads bounded asynchronous batches, persists individual failures, applies the shared 2% policy, records metrics, and commits the watermark when permitted.
 - `lane2_entrypoint.py` calls the Lane 2 status function. Lane 2 is currently a scaffold for future recovery and reconciliation processing.
 
 Shared configuration, extraction, mapping, watermark, audit, and historical Cosmos-writing logic belongs in `src/insurance_etl/`.

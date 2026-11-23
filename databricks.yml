@@ -74,14 +74,14 @@ variables:
   schedule_pause_status:
     default: PAUSED
   cosmos_write_partitions:
-    default: 16
+    default: 3
   cosmos_max_concurrency:
-    default: 8
+    default: 3
   cosmos_operation_buffer:
-    default: 64
+    default: 12
   cosmos_retry_total:
     default: 9
   hourly_delta_batch_size:
-    default: 500
+    default: 250
   hourly_delta_max_concurrency:
-    default: 16
+    default: 8

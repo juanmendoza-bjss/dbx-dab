@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from insurance_etl.shared.models import CosmosUploadFailure
@@ -33,22 +34,39 @@ class UnityCatalogUploadFailureStore:
         )
 
     def record(self, *, failure: CosmosUploadFailure) -> None:
-        self._spark.sql(
-            """
-            INSERT INTO IDENTIFIER(:table_name) (
-                run_id, document_id, vrm, document_json, error_message, status, created_on
-            ) VALUES (
-                :run_id, :document_id, :vrm, :document_json, :error_message, :status, :created_on
+        """Persist one failure using the same batched implementation."""
+        self.record_many(failures=(failure,))
+
+    def record_many(self, *, failures: Iterable[CosmosUploadFailure]) -> None:
+        """Append all supplied failures with one Spark/Delta write."""
+        failure_list = list(failures)
+        if not failure_list:
+            return
+
+        from pyspark.sql.types import StringType, StructField, StructType, TimestampType
+
+        rows = [
+            (
+                failure.run_id,
+                failure.document_id,
+                failure.vrm,
+                failure.document_json,
+                failure.error_message,
+                failure.status,
+                failure.created_on,
             )
-            """,
-            args={
-                "table_name": self._table_name,
-                "run_id": failure.run_id,
-                "document_id": failure.document_id,
-                "vrm": failure.vrm,
-                "document_json": failure.document_json,
-                "error_message": failure.error_message,
-                "status": failure.status,
-                "created_on": failure.created_on,
-            },
+            for failure in failure_list
+        ]
+        schema = StructType(
+            [
+                StructField("run_id", StringType(), nullable=False),
+                StructField("document_id", StringType(), nullable=False),
+                StructField("vrm", StringType(), nullable=True),
+                StructField("document_json", StringType(), nullable=False),
+                StructField("error_message", StringType(), nullable=False),
+                StructField("status", StringType(), nullable=False),
+                StructField("created_on", TimestampType(), nullable=False),
+            ]
         )
+        dataframe = self._spark.createDataFrame(rows, schema=schema)
+        dataframe.write.mode("append").saveAsTable(self._table_name)

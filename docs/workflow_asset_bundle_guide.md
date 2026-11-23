@@ -92,9 +92,9 @@ The historical-load identity requires:
 
 ### `hourly_delta_ingestion`
 
-Notebook: `notebooks/cosmos_hourly_ingestion_poc.py`
+Notebook: `notebooks/hourly_delta_ingestion_nb.py`
 
-This is the new driver-centric hourly process. It requires an existing watermark, uses the Databricks service credential on the driver, streams documents with `toLocalIterator(...)`, uploads bounded batches asynchronously, aggregates metrics, commits the watermark after success, and records the outcome in the audit table.
+This is the driver-centric hourly process. It requires an existing watermark, uses the Databricks service credential on the driver, streams documents with `toLocalIterator(...)`, uploads bounded batches asynchronously, persists individual failures, applies the 2% failure threshold, and records the resulting status in the audit and failure tables.
 
 It is intended for hourly batches, not the initial load of tens of millions of records.
 
@@ -113,6 +113,7 @@ The hourly delta identity requires:
 - `CREATE TABLE` on the control schema, because the setup task creates the control tables when they do not exist.
 - `SELECT` and `MODIFY` on the watermark table.
 - `SELECT` and `MODIFY` on the Cosmos upload-audit table.
+- `SELECT` and `MODIFY` on the Cosmos upload-failure table.
 - Unity Catalog `ACCESS` on the configured Databricks service credential.
 
 The managed identity represented by the Access Connector must separately have the required Cosmos DB data-plane role on the target Cosmos DB account, normally:
@@ -134,7 +135,7 @@ dbx-dab/
 │   ├── setup_control_tables.py
 │   ├── route_ingestion.py
 │   ├── lane1_entrypoint.py
-│   └── cosmos_hourly_ingestion_poc.py
+│   └── hourly_delta_ingestion_nb.py
 ├── resources/
 │   ├── serverless_lane1.job.yml
 │   └── targets/targets.yml

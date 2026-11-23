@@ -104,7 +104,7 @@ resources:
               outcome: "false"
           environment_key: default
           notebook_task:
-            notebook_path: ../notebooks/cosmos_hourly_ingestion_poc.py
+            notebook_path: ../notebooks/hourly_delta_ingestion_nb.py
             base_parameters:
               pipeline_name: ${var.pipeline_name}
               source_catalog: ${var.source_catalog}
@@ -125,6 +125,7 @@ resources:
               control_schema: ${var.control_schema}
               watermark_table: ${var.watermark_table}
               upload_audit_table: ${var.upload_audit_table}
+              upload_failure_table: ${var.upload_failure_table}
               cosmos_endpoint: ${var.cosmos_endpoint}
               cosmos_database: ${var.cosmos_database}
               cosmos_container: ${var.cosmos_container}

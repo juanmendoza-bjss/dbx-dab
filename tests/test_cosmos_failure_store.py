@@ -66,22 +66,45 @@ def test_ensure_table_defines_failure_contract() -> None:
         assert column in sql
 
 
-def test_record_inserts_all_failure_fields() -> None:
+def test_record_many_appends_all_failure_fields_in_one_write() -> None:
     spark = Mock()
     table_name = "dev_bronze.tpi_landing.insurance_cosmos_upload_failures"
+    failures = [make_failure(), make_failure()]
+    dataframe = spark.createDataFrame.return_value
+
+    UnityCatalogUploadFailureStore(spark, table_name).record_many(failures=failures)
+
+    spark.createDataFrame.assert_called_once()
+    rows = spark.createDataFrame.call_args.args[0]
+    schema = spark.createDataFrame.call_args.kwargs["schema"]
+    assert len(rows) == 2
+    assert rows[0] == (
+        failures[0].run_id,
+        failures[0].document_id,
+        failures[0].vrm,
+        failures[0].document_json,
+        failures[0].error_message,
+        failures[0].status,
+        failures[0].created_on,
+    )
+    assert [field.name for field in schema.fields] == [
+        "run_id",
+        "document_id",
+        "vrm",
+        "document_json",
+        "error_message",
+        "status",
+        "created_on",
+    ]
+    dataframe.write.mode.assert_called_once_with("append")
+    dataframe.write.mode.return_value.saveAsTable.assert_called_once_with(table_name)
+
+
+def test_record_delegates_to_batched_write() -> None:
+    spark = Mock()
+    store = UnityCatalogUploadFailureStore(spark, "control.failures")
     failure = make_failure()
 
-    UnityCatalogUploadFailureStore(spark, table_name).record(failure=failure)
+    store.record(failure=failure)
 
-    sql_call = spark.sql.call_args
-    assert "INSERT INTO IDENTIFIER(:table_name)" in sql_call.args[0]
-    assert sql_call.kwargs["args"] == {
-        "table_name": table_name,
-        "run_id": failure.run_id,
-        "document_id": failure.document_id,
-        "vrm": failure.vrm,
-        "document_json": failure.document_json,
-        "error_message": failure.error_message,
-        "status": failure.status,
-        "created_on": failure.created_on,
-    }
+    spark.createDataFrame.assert_called_once()

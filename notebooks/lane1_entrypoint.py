@@ -47,4 +47,4 @@ cosmos_credential = dbutils.secrets.get(
 )
 settings = RuntimeSettings.from_mapping(values, cosmos_credential=cosmos_credential)
 metrics = run_lane1(spark, settings)
-print(metrics)
+# print(metrics)
