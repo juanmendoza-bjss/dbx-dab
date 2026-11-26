@@ -134,7 +134,6 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
             metrics=metrics,
         )
         # LOGGER.info("Lane 1 completed run_id=%s metrics=%s", run_id, metrics)
-        return metrics
         LOGGER.info(
             "Historical Ingestion job completed "
             "run_id=%s attempted=%s succeeded=%s failed=%s "
@@ -149,6 +148,7 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
             metrics.max_source_watermark,
             len(metrics.failures),
         )
+        return metrics
     except CosmosWriteError as exc:
         LOGGER.warning("Lane 1 recorded failed transactions run_id=%s stage=%s", run_id, stage)
         _record_failures(failure_store, exc.metrics)
@@ -182,7 +182,6 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
             #     run_id,
             #     exc.metrics,
             # )
-            return exc.metrics
             LOGGER.info(
                 "Historical Ingestion job completed with acceptable failures "
                 "run_id=%s attempted=%s succeeded=%s failed=%s "
@@ -197,6 +196,7 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
                 exc.metrics.max_source_watermark,
                 len(exc.metrics.failures),
             )
+            return exc.metrics
         _record_failure_audit(
             audit_store,
             run_id=run_id,
