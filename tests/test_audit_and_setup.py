@@ -33,6 +33,7 @@ def test_setup_creates_all_control_tables(monkeypatch):
     watermark = Mock()
     audit = Mock()
     failure = Mock()
+    sanitization = Mock()
     monkeypatch.setattr(
         "insurance_etl.orchestration.setup.UnityCatalogWatermarkStore", Mock(return_value=watermark)
     )
@@ -42,7 +43,18 @@ def test_setup_creates_all_control_tables(monkeypatch):
     monkeypatch.setattr(
         "insurance_etl.orchestration.setup.UnityCatalogUploadFailureStore", Mock(return_value=failure)
     )
-    control = ControlTables("dev_bronze", "tpi_landing", "wm", "audit", "custom_cosmos_upload_failures")
+    monkeypatch.setattr(
+        "insurance_etl.orchestration.setup.UnityCatalogSanitizationStore",
+        Mock(return_value=sanitization),
+    )
+    control = ControlTables(
+        "dev_bronze",
+        "tpi_landing",
+        "wm",
+        "audit",
+        "custom_cosmos_upload_failures",
+        "custom_cosmos_sanitizations",
+    )
 
     ensure_control_tables(Mock(), control, pipeline_name="p")
 
@@ -50,6 +62,22 @@ def test_setup_creates_all_control_tables(monkeypatch):
     audit.ensure_table.assert_called_once()
 
     failure.ensure_table.assert_called_once()
+    sanitization.ensure_table.assert_called_once()
+
+
+def test_control_tables_exposes_sanitization_fqn():
+    control = ControlTables(
+        "dev_bronze",
+        "tpi_landing",
+        "wm",
+        "audit",
+        "failures",
+        "sanitizations",
+    )
+
+    assert control.sanitization_fqn == (
+        "dev_bronze.tpi_landing.sanitizations"
+    )
 
 
 def test_audit_table_creation_uses_configured_identifier():

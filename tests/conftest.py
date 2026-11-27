@@ -26,6 +26,7 @@ def runtime_values():
         "watermark_table": "watermark",
         "upload_audit_table": "audit",
         "upload_failure_table": "failure",
+        "sanitization_table": "sanitizations",
         "cosmos_endpoint": "https://account.documents.azure.com:443/",
         "cosmos_database": "database",
         "cosmos_container": "container",

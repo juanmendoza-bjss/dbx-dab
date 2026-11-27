@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from uuid import uuid4
 
 from insurance_etl.audit.failure_store import UnityCatalogUploadFailureStore
+from insurance_etl.audit.sanitization import UnityCatalogSanitizationStore
 from insurance_etl.audit.store import UnityCatalogUploadAuditStore
 from insurance_etl.config.settings import RuntimeSettings
 from insurance_etl.cosmos.writer import CosmosWriter
@@ -85,6 +86,10 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
     )
     audit_store = UnityCatalogUploadAuditStore(spark, settings.control.upload_audit_fqn)
     failure_store = UnityCatalogUploadFailureStore(spark, settings.control.upload_failure_fqn)
+    sanitization_store = UnityCatalogSanitizationStore(
+        spark,
+        settings.control.sanitization_fqn,
+    )
     try:
         stage = "read_watermark"
         current_watermark = watermark_store.read()
@@ -108,7 +113,25 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
             run_id,
             current_watermark,
         )
-        documents = build_cosmos_documents(candidates, dataset_version=dataset_version)
+        cosmos_documents, sanitization_documents = build_cosmos_documents(
+            candidates,
+            dataset_version=dataset_version,
+        )
+
+        stage = "record_sanitization"
+        sanitization_summary = sanitization_store.record_documents(
+            sanitization_documents,
+            run_id=run_id,
+        )
+        LOGGER.info(
+            "Sanitization report recorded "
+            "run_id=%s records=%s vrm_sanitized_count=%s "
+            "policy_nbr_sanitized_count=%s",
+            run_id,
+            sanitization_summary["records"],
+            sanitization_summary["vrm_sanitized_count"],
+            sanitization_summary["policy_nbr_sanitized_count"],
+        )
 
         stage = "write_cosmos"
         LOGGER.info(
@@ -116,7 +139,10 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
             run_id,
             current_watermark,
         )
-        metrics = CosmosWriter(settings.cosmos).write(documents, run_id=run_id)
+        metrics = CosmosWriter(settings.cosmos).write(
+            cosmos_documents,
+            run_id=run_id,
+        )
         if metrics.attempted and metrics.max_source_watermark is not None:
             stage = "commit_watermark"
             watermark_store.commit(

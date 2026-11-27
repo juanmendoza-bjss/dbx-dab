@@ -8,6 +8,7 @@ def test_runtime_settings_load_defaults(runtime_values):
 
     assert settings.source.catalog == "source"
     assert settings.control.watermark_fqn == "control.ops.watermark"
+    assert settings.control.sanitization_fqn == "control.ops.insurance_cosmos_sanitizations"
     assert settings.cosmos.max_concurrency == 32
     assert settings.cosmos.credential == "secret"
 
@@ -81,6 +82,20 @@ def test_explicit_numeric_overrides_are_loaded(runtime_values):
     assert settings.cosmos.max_concurrency == 3
     assert settings.cosmos.operation_buffer == 4
     assert settings.cosmos.retry_total == 5
+
+
+def test_sanitization_table_uses_default_when_omitted(runtime_values):
+    values = runtime_values.copy()
+    values.pop("sanitization_table")
+
+    settings = RuntimeSettings.from_mapping(
+        values,
+        cosmos_credential="secret",
+    )
+
+    assert settings.control.sanitization_fqn == (
+        "control.ops.insurance_cosmos_sanitizations"
+    )
 
 
 def test_source_sql_parameters_include_every_source_table(runtime_values):

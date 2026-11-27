@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, cast
-from unittest.mock import Mock
+from unittest.mock import ANY, Mock
 
 import pytest
 
@@ -32,6 +32,7 @@ def make_settings():
             watermark_fqn="wm",
             upload_audit_fqn="audit",
             upload_failure_fqn="failures",
+            sanitization_fqn="sanitizations",
         ),
         Mock(),
     )
@@ -42,9 +43,19 @@ def install_pipeline_mocks(monkeypatch, metrics, watermark=None):
     wm.read.return_value = watermark
     audit = Mock()
     failure_store = Mock()
+    sanitization_store = Mock()
+    sanitization_store.record_documents.return_value = {
+        "records": 0,
+        "vrm_sanitized_count": 0,
+        "policy_nbr_sanitized_count": 0,
+    }
     extractor = Mock()
     extractor.extract.return_value = Mock(name="candidates")
     mapper = Mock(name="documents")
+    mapper.return_value = (
+        Mock(name="cosmos_documents"),
+        Mock(name="sanitization_documents"),
+    )
     writer = Mock()
     writer.write.return_value = metrics
     monkeypatch.setattr(lane1, "UnityCatalogWatermarkStore", Mock(return_value=wm))
@@ -54,10 +65,15 @@ def install_pipeline_mocks(monkeypatch, metrics, watermark=None):
         "UnityCatalogUploadFailureStore",
         Mock(return_value=failure_store),
     )
+    monkeypatch.setattr(
+        lane1,
+        "UnityCatalogSanitizationStore",
+        Mock(return_value=sanitization_store),
+    )
     monkeypatch.setattr(lane1, "IncrementalExtractor", Mock(return_value=extractor))
     monkeypatch.setattr(lane1, "build_cosmos_documents", mapper)
     monkeypatch.setattr(lane1, "CosmosWriter", Mock(return_value=writer))
-    return wm, audit, extractor, mapper, writer, failure_store
+    return wm, audit, extractor, mapper, writer, failure_store, sanitization_store
 
 
 def make_failure(number: int) -> CosmosUploadFailure:
@@ -81,7 +97,7 @@ def test_success_commits_before_success_audit(monkeypatch):
         max_source_watermark=new,
     )
 
-    wm, audit, extractor, mapper, writer, _failure_store = install_pipeline_mocks(
+    wm, audit, extractor, mapper, writer, _failure_store, sanitization_store = install_pipeline_mocks(
         monkeypatch,
         metrics,
         previous,
@@ -95,8 +111,22 @@ def test_success_commits_before_success_audit(monkeypatch):
     def record_audit(**kwargs):
         events.append("audit")
 
+    def record_sanitization(*args, **kwargs):
+        events.append("sanitization")
+        return {
+            "records": 0,
+            "vrm_sanitized_count": 0,
+            "policy_nbr_sanitized_count": 0,
+        }
+
+    def write_documents(*args, **kwargs):
+        events.append("write")
+        return metrics
+
     wm.commit.side_effect = record_commit
     audit.record.side_effect = record_audit
+    sanitization_store.record_documents.side_effect = record_sanitization
+    writer.write.side_effect = write_documents
 
     spark = SparkStub()
     result = lane1.run_lane1(
@@ -105,10 +135,17 @@ def test_success_commits_before_success_audit(monkeypatch):
     )
 
     assert result == metrics
-    assert events == ["commit", "audit"]
+    assert events == ["sanitization", "write", "commit", "audit"]
     extractor.extract.assert_called_once_with(previous)
     mapper.assert_called_once()
-    writer.write.assert_called_once()
+    writer.write.assert_called_once_with(
+        mapper.return_value[0],
+        run_id=ANY,
+    )
+    sanitization_store.record_documents.assert_called_once_with(
+        mapper.return_value[1],
+        run_id=ANY,
+    )
     assert audit.record.call_args.kwargs["status"] == "SUCCEEDED"
     assert spark.conf.calls == [
         ("spark.sql.session.timeZone", "UTC"),
@@ -127,7 +164,7 @@ def test_no_data_does_not_commit_watermark(monkeypatch):
 
 @pytest.mark.parametrize("failure_stage", ["read", "extract", "map", "commit"])
 def test_pipeline_failures_are_audited_and_reraised(monkeypatch, failure_stage):
-    wm, audit, extractor, mapper, _writer, _failure_store = install_pipeline_mocks(
+    wm, audit, extractor, mapper, _writer, _failure_store, _sanitization_store = install_pipeline_mocks(
         monkeypatch, UploadMetrics(attempted=1, max_source_watermark=datetime.now(timezone.utc))
     )
     error = RuntimeError(failure_stage)
@@ -158,7 +195,7 @@ def test_two_percent_failures_commit_watermark_and_record_partial_success(monkey
         failures=(make_failure(1), make_failure(2)),
         error_message="representative failure",
     )
-    wm, audit, _extractor, _mapper, writer, failure_store = install_pipeline_mocks(
+    wm, audit, _extractor, _mapper, writer, failure_store, sanitization_store = install_pipeline_mocks(
         monkeypatch,
         UploadMetrics(),
     )
@@ -168,6 +205,10 @@ def test_two_percent_failures_commit_watermark_and_record_partial_success(monkey
     result = lane1.run_lane1(cast("SparkSession", spark), make_settings())
 
     assert result == metrics
+    sanitization_store.record_documents.assert_called_once_with(
+        _mapper.return_value[1],
+        run_id=ANY,
+    )
     wm.commit.assert_called_once()
     failure_store.record_many.assert_called_once_with(failures=metrics.failures)
     assert audit.record.call_args.kwargs["status"] == "SUCCEEDED_WITH_FAILURES"
@@ -184,7 +225,7 @@ def test_more_than_two_percent_failures_do_not_commit_watermark(monkeypatch):
         failures=(make_failure(1), make_failure(2), make_failure(3)),
         error_message="representative failure",
     )
-    wm, audit, _extractor, _mapper, writer, failure_store = install_pipeline_mocks(
+    wm, audit, _extractor, _mapper, writer, failure_store, sanitization_store = install_pipeline_mocks(
         monkeypatch,
         UploadMetrics(),
     )
@@ -194,6 +235,29 @@ def test_more_than_two_percent_failures_do_not_commit_watermark(monkeypatch):
     with pytest.raises(CosmosWriteError):
         lane1.run_lane1(cast("SparkSession", spark), make_settings())
 
+    sanitization_store.record_documents.assert_called_once_with(
+        _mapper.return_value[1],
+        run_id=ANY,
+    )
     wm.commit.assert_not_called()
     failure_store.record_many.assert_called_once_with(failures=metrics.failures)
     assert audit.record.call_args.kwargs["status"] == "FAILED_PENDING_RECOVERY"
+
+
+def test_sanitization_store_failure_is_audited_and_cosmos_is_not_written(monkeypatch):
+    error = RuntimeError("sanitization report unavailable")
+    wm, audit, _extractor, _mapper, writer, _failure_store, sanitization_store = (
+        install_pipeline_mocks(monkeypatch, UploadMetrics())
+    )
+    sanitization_store.record_documents.side_effect = error
+
+    with pytest.raises(RuntimeError) as raised:
+        lane1.run_lane1(
+            cast("SparkSession", SparkStub()),
+            make_settings(),
+        )
+
+    assert raised.value is error
+    writer.write.assert_not_called()
+    wm.commit.assert_not_called()
+    assert audit.record.call_args.kwargs["status"] == "FAILED"

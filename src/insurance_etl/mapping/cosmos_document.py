@@ -18,8 +18,8 @@ def build_cosmos_documents(
     candidate_rows: DataFrame,
     *,
     dataset_version: datetime,
-) -> DataFrame:
-    """Map SQL output to compact JSON while retaining the source watermark column."""
+) -> tuple[DataFrame, DataFrame]:
+    """Build Cosmos documents and document-level sanitization records."""
     from pyspark.sql import functions as F
 
     # def cosmos_id_sanitation(column_name: str):
@@ -54,13 +54,29 @@ def build_cosmos_documents(
             F.col(f"nm_dr_{index}_excluded").alias("excluded"),
         )
 
-    # policy_for_id = cosmos_id_sanitation("policy_nbr")
     sanitized_vrm = sanitize_id_part("vrm")
     sanitized_policy_nbr = sanitize_id_part("policy_nbr")
     cosmos_document_id = F.concat_ws(
         "-",
         sanitized_vrm,
         sanitized_policy_nbr,
+    )
+
+    vrm_was_sanitized = (
+        F.col("vrm").isNotNull()
+        & sanitized_vrm.isNotNull()
+        & (sanitized_vrm != F.col("vrm").cast("string"))
+    )
+    policy_nbr_was_sanitized = (
+        F.col("policy_nbr").isNotNull()
+        & sanitized_policy_nbr.isNotNull()
+        & (
+            sanitized_policy_nbr
+            != F.col("policy_nbr").cast("string")
+        )
+    )
+    sanitization_required = (
+        vrm_was_sanitized | policy_nbr_was_sanitized
     )
 
     document = F.struct(
@@ -105,7 +121,23 @@ def build_cosmos_documents(
         F.coalesce(F.col("updated_on"), F.col("created_on")),
     )
 
-    return candidate_rows.select(
+    cosmos_documents = candidate_rows.select(
         F.to_json(document, options={"ignoreNullFields": "false"}).alias("document_json"),
         source_watermark.alias("source_watermark"),
     )
+
+    sanitization_documents = (
+        candidate_rows
+        .select(
+            cosmos_document_id.alias("document_id"),
+            F.col("vrm").cast("string").alias("original_vrm"),
+            sanitized_vrm.alias("sanitized_vrm"),
+            F.col("policy_nbr").cast("string").alias("original_policy_nbr"),
+            sanitized_policy_nbr.alias("sanitized_policy_nbr"),
+            sanitization_required.alias("sanitization_required"),
+        )
+        .filter(F.col("sanitization_required"))
+        .drop("sanitization_required")
+    )
+
+    return cosmos_documents, sanitization_documents

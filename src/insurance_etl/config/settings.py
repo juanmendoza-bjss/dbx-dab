@@ -4,6 +4,9 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 
+DEFAULT_SANITIZATION_TABLE = "insurance_cosmos_sanitizations"
+
+
 def _required(values: Mapping[str, str], name: str) -> str:
     value = values.get(name, "").strip()
     if not value:
@@ -65,6 +68,7 @@ class ControlTables:
     watermark_table: str
     upload_audit_table: str
     upload_failure_table: str = "insurance_cosmos_upload_failures"
+    sanitization_table: str = DEFAULT_SANITIZATION_TABLE
     # watermark_location: str
     # upload_audit_location: str
 
@@ -79,6 +83,10 @@ class ControlTables:
     @property
     def upload_failure_fqn(self) -> str:
         return f"{self.catalog}.{self.schema}.{self.upload_failure_table}"
+
+    @property
+    def sanitization_fqn(self) -> str:
+        return f"{self.catalog}.{self.schema}.{self.sanitization_table}"
 
 
 @dataclass(frozen=True)
@@ -131,6 +139,13 @@ class RuntimeSettings:
                 watermark_table=_required(values, "watermark_table"),
                 upload_audit_table=_required(values, "upload_audit_table"),
                 upload_failure_table=_required(values, "upload_failure_table"),
+                sanitization_table=(
+                    values.get(
+                        "sanitization_table",
+                        DEFAULT_SANITIZATION_TABLE,
+                    ).strip()
+                    or DEFAULT_SANITIZATION_TABLE
+                ),
                 # watermark_location=_required(values, "watermark_table_location"),
                 # upload_audit_location=_required(values, "upload_audit_table_location"),
             ),

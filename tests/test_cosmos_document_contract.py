@@ -64,15 +64,22 @@ def mapped_documents(spark_session, dataset_version, *rows):
         "created_on", candidates.created_on.cast("timestamp")
     ).withColumn("updated_on", candidates.updated_on.cast("timestamp"))
     input_timestamps = candidates.select("created_on", "updated_on").collect()
-    result = build_cosmos_documents(
+    cosmos_documents, sanitization_documents = build_cosmos_documents(
         candidates,
         dataset_version=dataset_version,
-    ).collect()
-    return [json.loads(row["document_json"]) for row in result], result, input_timestamps
+    )
+    cosmos_rows = cosmos_documents.collect()
+    sanitization_rows = sanitization_documents.collect()
+    return (
+        [json.loads(row["document_json"]) for row in cosmos_rows],
+        cosmos_rows,
+        sanitization_rows,
+        input_timestamps,
+    )
 
 
 def test_sample_row_maps_to_cosmos_contract(spark_session, dataset_version):
-    documents, output_rows, input_timestamps = mapped_documents(
+    documents, output_rows, sanitization_rows, input_timestamps = mapped_documents(
         spark_session, dataset_version, sample_row()
     )
     document = documents[0]
@@ -93,10 +100,11 @@ def test_sample_row_maps_to_cosmos_contract(spark_session, dataset_version):
         "postcode": "SW3 2DB",
     }
     assert output_rows[0]["source_watermark"] == input_timestamps[0]["updated_on"]
+    assert sanitization_rows == []
 
 
 def test_named_drivers_are_mapped_and_nulls_are_retained(spark_session, dataset_version):
-    documents, _, _ = mapped_documents(
+    documents, _, _, _ = mapped_documents(
         spark_session,
         dataset_version,
         sample_row(
@@ -124,7 +132,7 @@ def test_named_drivers_are_mapped_and_nulls_are_retained(spark_session, dataset_
 
 
 def test_updated_on_is_used_as_source_watermark(spark_session, dataset_version):
-    documents, output_rows, input_timestamps = mapped_documents(
+    documents, output_rows, _, input_timestamps = mapped_documents(
         spark_session,
         dataset_version,
         sample_row(
@@ -138,7 +146,7 @@ def test_updated_on_is_used_as_source_watermark(spark_session, dataset_version):
 
 
 def test_null_updated_on_falls_back_to_created_on(spark_session, dataset_version):
-    _, output_rows, input_timestamps = mapped_documents(
+    _, output_rows, _, input_timestamps = mapped_documents(
         spark_session,
         dataset_version,
         sample_row(updated_on=None),
@@ -148,7 +156,7 @@ def test_null_updated_on_falls_back_to_created_on(spark_session, dataset_version
 
 
 def test_multiple_source_rows_produce_multiple_documents(spark_session, dataset_version):
-    documents, _, _ = mapped_documents(
+    documents, _, sanitization_rows, _ = mapped_documents(
         spark_session,
         dataset_version,
         sample_row(vrm="IVTT006", policy_nbr="POLICY01"),
@@ -156,13 +164,14 @@ def test_multiple_source_rows_produce_multiple_documents(spark_session, dataset_
     )
 
     assert [document["id"] for document in documents] == ["IVTT006-POLICY01", "IVTT007-POLICY02"]
+    assert sanitization_rows == []
 
 
 def test_multiple_policies_for_same_vrm_produce_distinct_cosmos_documents(
     spark_session,
     dataset_version,
 ):
-    documents, _, _ = mapped_documents(
+    documents, _, sanitization_rows, _ = mapped_documents(
         spark_session,
         dataset_version,
         sample_row(
@@ -181,3 +190,103 @@ def test_multiple_policies_for_same_vrm_produce_distinct_cosmos_documents(
     assert [document["policy_nbr"] for document in documents] == ["POLICY01", "POLICY02"]
     assert [document["payload"]["policy_nbr"] for document in documents] == ["POLICY01", "POLICY02"]
     assert len({document["id"] for document in documents}) == 2
+    assert sanitization_rows == []
+
+
+def test_vrm_sanitization_is_reported_separately(
+    spark_session,
+    dataset_version,
+):
+    documents, _, sanitization_rows, _ = mapped_documents(
+        spark_session,
+        dataset_version,
+        sample_row(vrm="AB/123CD"),
+    )
+
+    assert documents[0]["id"] == "AB-123CD-GTG52856TES010"
+    assert len(sanitization_rows) == 1
+    assert sanitization_rows[0].asDict() == {
+        "document_id": "AB-123CD-GTG52856TES010",
+        "original_vrm": "AB/123CD",
+        "sanitized_vrm": "AB-123CD",
+        "original_policy_nbr": "GTG52856TES010",
+        "sanitized_policy_nbr": "GTG52856TES010",
+    }
+
+
+def test_policy_number_sanitization_is_reported_separately(
+    spark_session,
+    dataset_version,
+):
+    documents, _, sanitization_rows, _ = mapped_documents(
+        spark_session,
+        dataset_version,
+        sample_row(policy_nbr="GTG/52856TES010"),
+    )
+
+    assert documents[0]["id"] == "IVTT006-GTG-52856TES010"
+    assert len(sanitization_rows) == 1
+    assert sanitization_rows[0].asDict() == {
+        "document_id": "IVTT006-GTG-52856TES010",
+        "original_vrm": "IVTT006",
+        "sanitized_vrm": "IVTT006",
+        "original_policy_nbr": "GTG/52856TES010",
+        "sanitized_policy_nbr": "GTG-52856TES010",
+    }
+
+
+def test_both_vrm_and_policy_number_sanitization_are_reported(
+    spark_session,
+    dataset_version,
+):
+    _, _, sanitization_rows, _ = mapped_documents(
+        spark_session,
+        dataset_version,
+        sample_row(
+            vrm="AB/123CD",
+            policy_nbr="POL?ICY001",
+        ),
+    )
+
+    assert len(sanitization_rows) == 1
+    assert sanitization_rows[0].asDict() == {
+        "document_id": "AB-123CD-POL-ICY001",
+        "original_vrm": "AB/123CD",
+        "sanitized_vrm": "AB-123CD",
+        "original_policy_nbr": "POL?ICY001",
+        "sanitized_policy_nbr": "POL-ICY001",
+    }
+
+
+def test_case_and_whitespace_changes_are_not_reported_as_sanitization(
+    spark_session,
+    dataset_version,
+):
+    _, _, sanitization_rows, _ = mapped_documents(
+        spark_session,
+        dataset_version,
+        sample_row(
+            vrm=" ab123cd ",
+            policy_nbr=" policy001 ",
+        ),
+    )
+
+    assert sanitization_rows == []
+
+
+def test_sanitization_metadata_is_not_in_cosmos_document_json(
+    spark_session,
+    dataset_version,
+):
+    documents, _, _, _ = mapped_documents(
+        spark_session,
+        dataset_version,
+        sample_row(vrm="AB/123CD"),
+    )
+
+    document = documents[0]
+    assert "document_id" not in document
+    assert "original_vrm" not in document
+    assert "sanitized_vrm" not in document
+    assert "original_policy_nbr" not in document
+    assert "sanitized_policy_nbr" not in document
