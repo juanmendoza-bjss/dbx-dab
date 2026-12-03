@@ -60,7 +60,18 @@ def call_insurance_api(vrm: str, authenticated_username: str) -> list[dict[str, 
         )
 
     except requests.RequestException as exc:
+        logging.exception(
+            "Insurance API request failed: url=%s vrm=%s",
+            INSURANCE_API_URL,
+            vrm,
+        )
         raise CriticalApiFailure(f"Insurance API request failed: {exc}") from exc
+
+    logging.info(
+        "Insurance API response: status_code=%s vrm=%s",
+        response.status_code,
+        vrm,
+    )
 
     status_code = response.status_code
     if 500 <= status_code <= 599:
@@ -76,16 +87,10 @@ def call_insurance_api(vrm: str, authenticated_username: str) -> list[dict[str, 
             message = str(payload["detail"])
         else:
             message = response.text.strip() or f"HTTP {status_code}"
-    # elif status_code == 200:
-    #     message = "OK"
-    # else:
-    #     message = response.text.strip() or f"HTTP {status_code}"
-
-    result = {
-        "vrm": vrm,
-        "api_status_code": str(status_code),
-        "api_status_message": message,
-    }
+    elif status_code == 200:
+        message = "OK"
+    else:
+        message = response.text.strip() or f"HTTP {status_code}"
 
     if status_code != 200:
         message = response.text.strip() or f"HTTP {status_code}"
@@ -102,9 +107,16 @@ def call_insurance_api(vrm: str, authenticated_username: str) -> list[dict[str, 
     except (ValueError, json.JSONDecodeError) as exc:
         raise CriticalApiFailure("Insurance API returned invalid JSON for HTTP 200") from exc
 
-    # payload = response_body.get("payload") if isinstance(response_body, dict) else None
-    # if isinstance(payload, list) and payload and isinstance(payload[0], dict):
-    #     result.update(flatten_payload(payload[0]))
+    payload = (
+        response_body.get("payload")
+        if isinstance(response_body, dict)
+        else None
+    )
+
+    if not isinstance(payload, list):
+        raise CriticalApiFailure(
+            "Insurance API returned an invalid payload for HTTP 200"
+        )
 
     result: list[dict[str, str]] = []
 

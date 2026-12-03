@@ -27,3 +27,7 @@ for driver_number in range(1, 7):
     ])
 PAYLOAD_OUTPUT_FIELDS.extend(["create_date", "update_date", "upload_date"])
 QUEUE_NAME = os.getenv("BULK_QUEUE_NAME", "")
+OUTBOUND_BLOB_TAGS = {
+    "Retention": "5Days",
+    "FileType": "Outbound",
+}

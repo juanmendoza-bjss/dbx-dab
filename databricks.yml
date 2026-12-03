@@ -72,7 +72,7 @@ variables:
   dbx_service_credential_name:
     description: Databricks service credential used by the driver-side Cosmos.
   schedule_pause_status:
-    default: PAUSED
+    default: UNPAUSED
   cosmos_write_partitions:
     default: 3
   cosmos_max_concurrency:

@@ -4,7 +4,7 @@ from time import monotonic
 from datetime import datetime
 
 from .timestamps import utc_timestamp
-from .config import READ_DIRECTORY
+from .config import OUTBOUND_BLOB_TAGS, READ_DIRECTORY
 
 
 def metrics(
@@ -55,4 +55,5 @@ def write_flag(
         name=flag_name,
         data=(json.dumps(flag_metrics, indent=2) + "\n").encode("utf-8"),
         overwrite=True,
+        tags=OUTBOUND_BLOB_TAGS,
     )

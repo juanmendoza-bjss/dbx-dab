@@ -8,6 +8,7 @@ import azure.functions as func
 from shared.api_client import CriticalApiFailure, call_insurance_api
 from shared.blob_storage import create_blob_service_client, delete_blob
 from shared.config import (
+    OUTBOUND_BLOB_TAGS,
     QUEUE_NAME,
     STORAGE_CONNECTION_SETTING,
 )
@@ -181,6 +182,7 @@ def process_client_csv(queue_message: func.QueueMessage) -> None:
         name=result_blob_name,
         data=build_output_csv(api_rows),
         overwrite=True,
+        tags=OUTBOUND_BLOB_TAGS,
     )
     flag_completed_at = utc_now()
     flag = metrics(

@@ -7,6 +7,7 @@ from azure.core.exceptions import AzureError
 
 from blueprints.file_processing import process_client_csv
 from shared.api_client import CriticalApiFailure
+from shared.config import OUTBOUND_BLOB_TAGS
 
 
 def _storage_client(container_client):
@@ -42,6 +43,7 @@ def test_clean_file_creates_output_flag_and_deletes_input(
         name="outbound/result.csv",
         data=ANY,
         overwrite=True,
+        tags=OUTBOUND_BLOB_TAGS,
     )
     write_flag.assert_called_once()
     container_client.delete_blob.assert_called_once_with(
@@ -100,6 +102,7 @@ def test_clean_file_reads_ready_to_process_blob_and_writes_to_source_container(
         name="outbound/result.csv",
         data=ANY,
         overwrite=True,
+        tags=OUTBOUND_BLOB_TAGS,
     )
     write_flag.assert_called_once()
     assert write_flag.call_args.args[0] is source_container
