@@ -18,7 +18,15 @@ if str(PROJECT_ROOT) not in sys.path:
 os.environ.setdefault("BULK_LANDING_DIRECTORY", "inbound")
 os.environ.setdefault("BULK_READ_DIRECTORY", "outbound")
 os.environ.setdefault("BULK_QUEUE_NAME", "test-bulk-loader-queue")
-os.environ.setdefault("AzureWebJobsStorage", "UseDevelopmentStorage=true")
+os.environ.setdefault("BULK_QUEUE_CONNECTION_PREFIX", "BULK_QUEUE")
+os.environ.setdefault(
+    "BULK_STORAGE_ACCOUNT_URL",
+    "https://testaccount.blob.core.windows.net",
+)
+os.environ.setdefault(
+    "BULK_QUEUE_ACCOUNT_URL",
+    "https://testaccount.queue.core.windows.net",
+)
 
 
 @pytest.fixture

@@ -12,7 +12,6 @@ from insurance_etl.audit.store import UnityCatalogUploadAuditStore
 from insurance_etl.config.settings import RuntimeSettings
 from insurance_etl.cosmos.writer import CosmosWriter
 from insurance_etl.extraction.incremental import IncrementalExtractor
-
 from insurance_etl.mapping.cosmos_document import build_cosmos_documents
 from insurance_etl.shared.models import CosmosWriteError, UploadMetrics
 from insurance_etl.watermark.store import UnityCatalogWatermarkStore
@@ -77,6 +76,7 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
     run_id = str(uuid4())
     stage = "initialise"
     current_watermark = None
+    latest_watermark = None
     spark.conf.set("spark.sql.session.timeZone", "UTC")
     dataset_version = datetime.now(timezone.utc)
     watermark_store = UnityCatalogWatermarkStore(
@@ -92,10 +92,12 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
     )
     try:
         stage = "read_watermark"
-        current_watermark = watermark_store.read()
+        latest_watermark = watermark_store.read_latest()
+        current_watermark = watermark_store.read_ingestion_start()
         LOGGER.info(
-            "Starting Lane 1 run_id=%s watermark=%s",
+            "Starting Lane 1 run_id=%s latest_watermark=%s ingestion_start=%s",
             run_id,
+            latest_watermark,
             current_watermark,
         )
 
@@ -149,6 +151,7 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
                 previous_value=current_watermark,
                 new_value=metrics.max_source_watermark,
                 run_id=run_id,
+                expected_latest_value=latest_watermark,
             )
         status = "SUCCEEDED" if metrics.attempted else "NO_DATA"
         audit_store.record(
@@ -190,6 +193,7 @@ def run_lane1(spark: SparkSession, settings: RuntimeSettings) -> UploadMetrics:
                     previous_value=current_watermark,
                     new_value=exc.metrics.max_source_watermark,
                     run_id=run_id,
+                    expected_latest_value=latest_watermark,
                 )
             audit_store.record(
                 run_id=run_id,

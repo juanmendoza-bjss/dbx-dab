@@ -161,9 +161,14 @@ failure_store = UnityCatalogUploadFailureStore(
     spark,
     settings.control.upload_failure_fqn,
 )
-latest_watermark = watermark_store.read()
-LOGGER.info("Latest successful watermark: %s", latest_watermark)
-if latest_watermark is None:
+latest_watermark = watermark_store.read_latest()
+ingestion_start_watermark = watermark_store.read_ingestion_start()
+LOGGER.info(
+    "Latest successful watermark: %s; ingestion start watermark: %s",
+    latest_watermark,
+    ingestion_start_watermark,
+)
+if ingestion_start_watermark is None:
     raise RuntimeError(
         "Hourly POC cannot run because the watermark store has no prior successful watermark."
     )
@@ -171,7 +176,9 @@ if latest_watermark is None:
 # COMMAND ----------
 # Use the wheel's packaged Delta Ingestion SQL and standard extractor.
 stage = "extract"
-candidates = IncrementalExtractor(spark, settings.source).extract(latest_watermark)
+candidates = IncrementalExtractor(spark, settings.source).extract(
+    ingestion_start_watermark
+)
 LOGGER.info("Candidate schema: %s", candidates.schema.simpleString())
 
 # COMMAND ----------
@@ -336,7 +343,7 @@ except Exception as exc:
         audit_store,
         run_id=run_id,
         pipeline_name=settings.pipeline_name,
-        source_watermark=latest_watermark,
+        source_watermark=ingestion_start_watermark,
         metrics=failure_metrics,
     )
     raise
@@ -366,7 +373,7 @@ if metrics["failed"]:
             audit_store,
             run_id=run_id,
             pipeline_name=settings.pipeline_name,
-            source_watermark=latest_watermark,
+            source_watermark=ingestion_start_watermark,
             metrics=failure_metrics,
             status="FAILED_PENDING_RECOVERY",
         )
@@ -382,9 +389,10 @@ if metrics["attempted"] and metrics["max_source_watermark"] is not None:
 
     try:
         watermark_store.commit(
-            previous_value=latest_watermark,
+            previous_value=ingestion_start_watermark,
             new_value=metrics["max_source_watermark"],
             run_id=run_id,
+            expected_latest_value=latest_watermark,
         )
     except Exception as exc:
         failure_metrics = replace(
@@ -398,7 +406,7 @@ if metrics["attempted"] and metrics["max_source_watermark"] is not None:
             audit_store,
             run_id=run_id,
             pipeline_name=settings.pipeline_name,
-            source_watermark=latest_watermark,
+            source_watermark=ingestion_start_watermark,
             metrics=failure_metrics,
         )
         raise RuntimeError(f"Watermark commit failed for run_id={run_id}") from exc
@@ -420,7 +428,7 @@ try:
         pipeline_name=settings.pipeline_name,
         lane="hourly delta ingestion",
         status=audit_status,
-        source_watermark=latest_watermark,
+        source_watermark=ingestion_start_watermark,
         metrics=upload_metrics,
     )
 except Exception as exc:

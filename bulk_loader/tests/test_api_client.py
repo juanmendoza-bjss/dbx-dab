@@ -48,7 +48,17 @@ def test_successful_response_returns_one_row_for_one_policy():
             "insurer": "Insurer A",
         }
     ]
-    post.assert_called_once()
+    post.assert_called_once_with(
+        API_URL,
+        json={"vrm": "AB12CDE"},
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "X-Request-Source": "bulk",
+            "X-Authenticated-Username": AUTHENTICATED_USERNAME,
+        },
+        timeout=30.0,
+    )
 
 
 def test_successful_response_returns_one_row_per_policy():

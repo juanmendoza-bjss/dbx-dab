@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -15,14 +15,22 @@ class Result:
 
 
 class SparkStub:
-    def __init__(self, watermark=None):
+    def __init__(self, watermark=None, history=None):
         self.watermark = watermark
+        self.history = history
         self.calls: list[tuple[str, dict[str, Any] | None]] = []
 
     def sql(self, query: str, args: dict[str, Any] | None = None) -> Result:
         self.calls.append((query, args))
         if "SELECT watermark_value" in query:
-            rows = [] if self.watermark is None else [{"watermark_value": self.watermark}]
+            history = self.history
+            if history is None:
+                history = [] if self.watermark is None else [self.watermark]
+            rows = [{"watermark_value": value} for value in history]
+            if "LIMIT 1" in query:
+                rows = rows[:1]
+            elif "LIMIT 2" in query:
+                rows = rows[:2]
             return Result(rows)
         if "INSERT INTO" in query:
             if args is None:
@@ -60,6 +68,31 @@ def test_read_returns_none_when_pipeline_has_no_history() -> None:
     store = UnityCatalogWatermarkStore(SparkStub(), "catalog.schema.table", "pipeline")
 
     assert store.read() is None
+
+
+def test_read_ingestion_start_returns_second_latest_watermark() -> None:
+    latest = datetime(2026, 1, 3, tzinfo=timezone.utc)
+    previous = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    oldest = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    store = UnityCatalogWatermarkStore(
+        SparkStub(history=[latest, previous, oldest]),
+        "catalog.schema.table",
+        "pipeline",
+    )
+
+    assert store.read_latest() == latest
+    assert store.read_ingestion_start() == previous
+
+
+def test_read_ingestion_start_uses_one_hour_lookback_for_single_watermark() -> None:
+    only = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    store = UnityCatalogWatermarkStore(
+        SparkStub(history=[only]),
+        "catalog.schema.table",
+        "pipeline",
+    )
+
+    assert store.read_ingestion_start() == only - timedelta(hours=1)
 
 
 def test_initial_commit_accepts_no_previous_watermark() -> None:
@@ -101,3 +134,21 @@ def test_commit_passes_checkpoint_arguments_to_spark() -> None:
         "run_id": "run-1",
         "previous_value": previous,
     }
+
+
+def test_commit_compares_latest_checkpoint_separately_from_window_start() -> None:
+    latest = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    window_start = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    new = datetime(2026, 1, 3, tzinfo=timezone.utc)
+    spark = SparkStub(latest)
+    store = UnityCatalogWatermarkStore(spark, "catalog.schema.table", "pipeline")
+
+    store.commit(
+        previous_value=window_start,
+        new_value=new,
+        run_id="run-1",
+        expected_latest_value=latest,
+    )
+
+    insert_args = next(args for query, args in spark.calls if "INSERT INTO" in query)
+    assert insert_args["previous_value"] == window_start

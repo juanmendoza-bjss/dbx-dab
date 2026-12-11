@@ -40,7 +40,8 @@ def make_settings():
 
 def install_pipeline_mocks(monkeypatch, metrics, watermark=None):
     wm = Mock()
-    wm.read.return_value = watermark
+    wm.read_latest.return_value = watermark
+    wm.read_ingestion_start.return_value = watermark
     audit = Mock()
     failure_store = Mock()
     sanitization_store = Mock()
@@ -147,6 +148,7 @@ def test_success_commits_before_success_audit(monkeypatch):
         run_id=ANY,
     )
     assert audit.record.call_args.kwargs["status"] == "SUCCEEDED"
+    assert wm.commit.call_args.kwargs["expected_latest_value"] == previous
     assert spark.conf.calls == [
         ("spark.sql.session.timeZone", "UTC"),
     ]
@@ -169,7 +171,7 @@ def test_pipeline_failures_are_audited_and_reraised(monkeypatch, failure_stage):
     )
     error = RuntimeError(failure_stage)
     if failure_stage == "read":
-        wm.read.side_effect = error
+        wm.read_latest.side_effect = error
     elif failure_stage == "extract":
         extractor.extract.side_effect = error
     elif failure_stage == "map":

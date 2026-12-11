@@ -31,14 +31,14 @@ def test_clean_file_creates_output_flag_and_deletes_input(
         patch("blueprints.file_processing.create_blob_service_client", return_value=_storage_client(container_client)),
         patch("blueprints.file_processing.validate_input_csv") as validate_csv,
         patch("blueprints.file_processing.extract_validated_vrms", return_value=["AB12CDE"]),
-        patch("blueprints.file_processing.call_insurance_api", return_value=api_row) as call_api,
+        patch("blueprints.file_processing.call_insurance_api", return_value=[api_row]) as call_api,
         patch("blueprints.file_processing.output_name", return_value="outbound/result.csv"),
         patch("blueprints.file_processing.write_flag") as write_flag,
     ):
         process_client_csv(queue_message(clean_queue_message))
 
     validate_csv.assert_called_once_with(valid_csv_bytes, "client1_valid_file.csv")
-    call_api.assert_called_once_with("AB12CDE")
+    call_api.assert_called_once_with("AB12CDE", "client1")
     container_client.upload_blob.assert_any_call(
         name="outbound/result.csv",
         data=ANY,
@@ -49,6 +49,52 @@ def test_clean_file_creates_output_flag_and_deletes_input(
     container_client.delete_blob.assert_called_once_with(
         "client1/client1_valid_file.csv"
     )
+
+
+def test_one_vrm_with_multiple_policies_writes_one_output_row_per_policy(
+    queue_message, clean_queue_message, valid_csv_bytes
+):
+    container_client = Mock()
+    container_client.download_blob.return_value.readall.return_value = valid_csv_bytes
+    policy_rows = [
+        {
+            "vrm": "AB12CDE",
+            "api_status_code": "200",
+            "api_status_message": "OK",
+            "policy_nbr": "POLICY001",
+        },
+        {
+            "vrm": "AB12CDE",
+            "api_status_code": "200",
+            "api_status_message": "OK",
+            "policy_nbr": "POLICY002",
+        },
+    ]
+
+    with (
+        patch(
+            "blueprints.file_processing.create_blob_service_client",
+            return_value=_storage_client(container_client),
+        ),
+        patch(
+            "blueprints.file_processing.extract_validated_vrms",
+            return_value=["AB12CDE"],
+        ),
+        patch(
+            "blueprints.file_processing.call_insurance_api",
+            return_value=policy_rows,
+        ) as call_api,
+        patch("blueprints.file_processing.output_name", return_value="outbound/result.csv"),
+        patch("blueprints.file_processing.build_output_csv") as build_csv,
+        patch("blueprints.file_processing.write_flag") as write_flag,
+    ):
+        process_client_csv(queue_message(clean_queue_message))
+
+    call_api.assert_called_once_with("AB12CDE", "client1")
+    build_csv.assert_called_once_with(policy_rows)
+    assert write_flag.call_args.args[4]["total_records_processed"] == 1
+    assert write_flag.call_args.args[4]["total_successes"] == 1
+    assert write_flag.call_args.args[4]["total_partial_failures"] == 0
 
 
 def test_clean_file_reads_ready_to_process_blob_and_writes_to_source_container(
@@ -89,7 +135,7 @@ def test_clean_file_reads_ready_to_process_blob_and_writes_to_source_container(
             "blueprints.file_processing.extract_validated_vrms",
             return_value=["AB12CDE"],
         ),
-        patch("blueprints.file_processing.call_insurance_api", return_value=api_row),
+        patch("blueprints.file_processing.call_insurance_api", return_value=[api_row]),
         patch("blueprints.file_processing.output_name", return_value="outbound/result.csv"),
         patch("blueprints.file_processing.write_flag") as write_flag,
     ):
@@ -146,11 +192,13 @@ def test_clean_file_does_not_read_source_inbound_blob(
         ),
         patch(
             "blueprints.file_processing.call_insurance_api",
-            return_value={
-                "vrm": "AB12CDE",
-                "api_status_code": "200",
-                "api_status_message": "OK",
-            },
+            return_value=[
+                {
+                    "vrm": "AB12CDE",
+                    "api_status_code": "200",
+                    "api_status_message": "OK",
+                }
+            ],
         ),
         patch("blueprints.file_processing.output_name", return_value="outbound/result.csv"),
         patch("blueprints.file_processing.write_flag"),
@@ -197,7 +245,7 @@ def test_clean_file_with_record_failure_writes_partial_flag(
 
     with (
         patch("blueprints.file_processing.create_blob_service_client", return_value=_storage_client(container_client)),
-        patch("blueprints.file_processing.call_insurance_api", return_value=api_row),
+        patch("blueprints.file_processing.call_insurance_api", return_value=[api_row]),
         patch("blueprints.file_processing.output_name", return_value="outbound/result.csv"),
         patch("blueprints.file_processing.write_flag") as write_flag,
     ):
@@ -237,11 +285,16 @@ def test_output_storage_failure_is_propagated(
 
     with (
         patch("blueprints.file_processing.create_blob_service_client", return_value=_storage_client(container_client)),
-        patch("blueprints.file_processing.call_insurance_api", return_value={
-            "vrm": "AB12CDE",
-            "api_status_code": "200",
-            "api_status_message": "OK",
-        }),
+        patch(
+            "blueprints.file_processing.call_insurance_api",
+            return_value=[
+                {
+                    "vrm": "AB12CDE",
+                    "api_status_code": "200",
+                    "api_status_message": "OK",
+                }
+            ],
+        ),
     ):
         with pytest.raises(AzureError, match="output storage unavailable"):
             process_client_csv(queue_message(clean_queue_message))
@@ -257,11 +310,16 @@ def test_flag_storage_failure_is_propagated(
 
     with (
         patch("blueprints.file_processing.create_blob_service_client", return_value=_storage_client(container_client)),
-        patch("blueprints.file_processing.call_insurance_api", return_value={
-            "vrm": "AB12CDE",
-            "api_status_code": "200",
-            "api_status_message": "OK",
-        }),
+        patch(
+            "blueprints.file_processing.call_insurance_api",
+            return_value=[
+                {
+                    "vrm": "AB12CDE",
+                    "api_status_code": "200",
+                    "api_status_message": "OK",
+                }
+            ],
+        ),
         patch(
             "blueprints.file_processing.write_flag",
             side_effect=AzureError("flag storage unavailable"),
@@ -280,8 +338,8 @@ def test_multiple_successful_records_write_success_metrics(
     container_client = Mock()
     container_client.download_blob.return_value.readall.return_value = raw_csv
     api_rows = [
-        {"vrm": "AB12CDE", "api_status_code": "200", "api_status_message": "OK"},
-        {"vrm": "CK68ZDD", "api_status_code": "200", "api_status_message": "OK"},
+        [{"vrm": "AB12CDE", "api_status_code": "200", "api_status_message": "OK"}],
+        [{"vrm": "CK68ZDD", "api_status_code": "200", "api_status_message": "OK"}],
     ]
 
     with (
@@ -308,12 +366,12 @@ def test_mixed_api_results_write_partial_metrics(
     container_client = Mock()
     container_client.download_blob.return_value.readall.return_value = raw_csv
     api_rows = [
-        {"vrm": "AB12CDE", "api_status_code": "200", "api_status_message": "OK"},
-        {
+        [{"vrm": "AB12CDE", "api_status_code": "200", "api_status_message": "OK"}],
+        [{
             "vrm": "CK68ZDD",
             "api_status_code": "404",
             "api_status_message": "No insurance record found",
-        },
+        }],
     ]
 
     with (
@@ -349,7 +407,7 @@ def test_critical_api_failure_after_progress_writes_failed_metrics(
         patch("blueprints.file_processing.extract_validated_vrms", return_value=["AB12CDE", "CK68ZDD"]),
         patch(
             "blueprints.file_processing.call_insurance_api",
-            side_effect=[successful_row, CriticalApiFailure("API unavailable")],
+            side_effect=[[successful_row], CriticalApiFailure("API unavailable")],
         ),
         patch("blueprints.file_processing.write_flag") as write_flag,
     ):

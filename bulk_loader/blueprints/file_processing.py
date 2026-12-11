@@ -9,8 +9,8 @@ from shared.api_client import CriticalApiFailure, call_insurance_api
 from shared.blob_storage import create_blob_service_client, delete_blob
 from shared.config import (
     OUTBOUND_BLOB_TAGS,
+    QUEUE_CONNECTION_PREFIX,
     QUEUE_NAME,
-    STORAGE_CONNECTION_SETTING,
 )
 from shared.csv_validation import extract_validated_vrms, validate_input_csv
 from shared.flags import metrics, write_flag
@@ -25,7 +25,7 @@ bp = func.Blueprint()
 @bp.queue_trigger(
     arg_name="queue_message",
     queue_name=QUEUE_NAME,
-    connection=STORAGE_CONNECTION_SETTING,
+    connection=QUEUE_CONNECTION_PREFIX,
 )
 def process_client_csv(queue_message: func.QueueMessage) -> None:
     started = monotonic()
@@ -145,11 +145,14 @@ def process_client_csv(queue_message: func.QueueMessage) -> None:
     api_rows: list[dict[str, str]] = []
     successes = 0
     partial_failures = 0
+    processed_records = 0
     try:
         for vrm in vrms:
-            row = call_insurance_api(vrm)
-            api_rows.append(row)
-            if row["api_status_code"] == "200":
+            rows = call_insurance_api(vrm, source_client)
+            api_rows.extend(rows)
+            processed_records += 1
+
+            if rows and rows[0]["api_status_code"] == "200":
                 successes += 1
             else:
                 partial_failures += 1
@@ -158,7 +161,7 @@ def process_client_csv(queue_message: func.QueueMessage) -> None:
         flag = metrics(
             status="FAILED",
             reason=str(exc),
-            processed=len(api_rows),
+            processed=processed_records,
             successes=successes,
             partial_failures=partial_failures,
             started=started,
